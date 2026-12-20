@@ -2,6 +2,12 @@ import {pathData,rect,clipHalfPlane,ccw,cross,applyMatrix,inverse,reflection,dis
 import {worldPolygon,worldBounds} from './engine.js';
 export const escapeHTML = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ICONS={
+  curve:'M3 18C7 2 17 22 21 6M3 18l4-14M17 20l4-14M1 16h4v4H1zM19 4h4v4h-4z',
+  pen:'M4 16 16 4l4 4L8 20H4ZM2 22h20',
+  polygon:'M12 2 22 9l-4 12H6L2 9Z',
+  star:'M12 2l3 7h7l-6 5 2 7-6-4-6 4 2-7-6-5h7Z',
+  arc:'M12 12V2A10 10 0 1 1 2 12Z',
+  ring:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
   print:'M6 8V3h12v5 M6 17H3V8h18v9h-3 M6 14h12v7H6Z M17 11h1',
   plus:'M5 12h14 M12 5v14',
   library:'M3 3v18h4V3Z M10 3v18h3V3Z M15 5l3-1 4 16-3 1Z',
@@ -88,7 +94,7 @@ export function creaseSegments(operations,states,cursor=operations.length) {
   const out=[];
   for(let i=0;i<Math.min(cursor,operations.length);i++) {
     const op=operations[i];
-    if(op.type!=='fold'||!states[i]) continue;
+    if(op.type!=='fold'||op.disabled||!states[i]) continue;
     for(const piece of states[i].pieces) {
       let a,b;
       try {const inv=inverse(piece.matrix);a=applyMatrix(inv,op.a);b=applyMatrix(inv,op.b);}catch{continue;}
@@ -284,7 +290,8 @@ export function dimensionBadge(x,y,text,scale=1) {
     `<text x="${x}" y="${y+font*.36}" text-anchor="middle" fill="#ffffff" font-size="${font}" font-weight="600" font-family="Inter,Segoe UI,sans-serif">${escapeHTML(text)}</text></g>`;
 }
 export function operationOverlay(op,state,{draft=false,scale=.5}={}) {
-  if(!op) return '';
+  if(!op||op.disabled) return '';
+  if(op.type==='profile')return op.regions.map(rings=>`<path d="${rings.map(pathData).join('')}" fill-rule="evenodd" fill="#d85434" fill-opacity=".24" stroke="#9c381e" stroke-width="${1.5*scale}" stroke-dasharray="${5*scale} ${3*scale}"/>`).join('');
   if(op.type==='slit') return `<polyline points="${op.points.join(' ')}" fill="none" stroke="#ad5141" stroke-width="${op.width??.6}" stroke-linecap="square" stroke-linejoin="round"/>`+
     op.points.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="${Math.max(1.2,3*scale)}" fill="#fffefa" stroke="#ad5141" stroke-width="${Math.max(.5,1.2*scale)}"/>`).join('');
   if(op.type==='region'&&op.keep==='inside') {

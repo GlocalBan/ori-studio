@@ -63,6 +63,8 @@ with sync_playwright() as p:
         page.mouse.down()
         page.mouse.move(*point(205,100), steps=10)
         page.mouse.up()
+        assert page.input_value('#scrubber') == '0'
+        page.click('#path-apply')
         page.click('#split-products')
         page.wait_for_selector('#split-products', state='hidden')
         page.click('#keep-inside')

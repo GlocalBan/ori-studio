@@ -61,11 +61,30 @@
         <button data-tool="measure" class="tool" aria-pressed="false"><span data-icon="ruler"></span>Đo kích thước <kbd>M</kbd></button>
         <button data-tool="pan" class="tool" aria-pressed="false"><span data-icon="hand"></span>Di chuyển <kbd>H</kbd></button>
       </div>
+      <div id="extra-buttons">
+        <button class="tool full" id="more-tools" data-icon="plus" aria-expanded="false">Công cụ nâng cao</button>
+        <div id="extra-grid" hidden>
+          <button data-tool="bezier" data-icon="curve">Bézier</button>
+          <button data-tool="freehand" data-icon="pen">Tự do</button>
+          <button data-tool="polygon" data-icon="polygon">Đa giác</button>
+          <button data-tool="star" data-icon="star">Ngôi sao</button>
+          <button data-tool="arc" data-icon="arc">Cung tròn</button>
+          <button data-tool="ring" data-icon="ring">Vành khăn</button>
+        </div>
+      </div>
       <div class="mobile-options">
         <button id="settings-btn" data-icon="sliders" aria-expanded="false" aria-controls="tool-settings">Tùy chỉnh</button>
         <button id="mobile-preview" data-icon="eye" aria-pressed="false">Thành phẩm</button>
       </div>
       <div id="tool-settings">
+      <details class="tool-section preferences" id="copy-settings" hidden>
+        <summary data-icon="layers">Đối xứng &amp; nhân bản</summary>
+        <label class="field">Kiểu lặp<select id="pattern">
+          <option value="none">Một vết cắt</option><option value="vertical">Trục dọc</option><option value="horizontal">Trục ngang</option>
+          <option value="diagonal">Trục nghiêng</option><option value="radial">Hướng tâm</option><option value="array">Hàng và cột</option>
+        </select></label>
+        <div class="dual-fields" id="pattern-values"></div>
+      </details>
       <section class="tool-section" id="layer-panel" hidden>
         <h3>Mặt làm việc</h3>
         <select id="work-plane" aria-label="Mặt làm việc"></select>
@@ -75,6 +94,14 @@
       </section>
       <section class="tool-section" id="line-settings" hidden>
         <label class="field">Độ rộng khe (mm)<input id="slit-width" type="number" min="0.1" max="10" step="0.1" value="0.6"></label>
+        <div id="line-size" hidden>
+          <div class="dual-fields">
+            <label class="field">Dài (mm)<input id="line-length" type="number" min=".1" max="5000" value="50" step="any"></label>
+            <label class="field">Góc (°)<input id="line-angle" type="number" value="0" step="any"></label>
+          </div>
+          <button class="button secondary full" id="resize-line">Đặt theo điểm đầu</button>
+        </div>
+        <label id="smooth-settings" class="field" hidden>Làm mượt (mm)<input id="smooth" type="range" min=".05" max="3" step=".05" value=".4"></label>
         <div id="path-actions" hidden>
           <div class="quick-actions"><button id="remove-point">Bỏ điểm cuối</button><button id="finish-path">Cắt theo nét</button></div>
           <button class="button primary full" id="cut-region">Xem trước hai phần…</button>
@@ -87,6 +114,7 @@
             <label class="field">Y<input id="vertex-y" type="number" required min="-5000" max="5000" step="any"></label>
           </div>
           <button class="button secondary full" id="set-point">Thêm điểm</button>
+          <div class="quick-actions" id="vertex-actions"><button id="insert-point">Chèn sau</button><button id="delete-point">Xóa đỉnh</button></div>
         </details>
       </section>
       <section class="tool-section" id="shape-settings" hidden>
@@ -101,6 +129,7 @@
           <label class="field" data-shape="triangle">Đỉnh (%)<input id="cut-apex" type="number" min="0" max="100" step="any" value="50"></label>
           <label class="field" data-shape="ellipse">Số cạnh<input id="cut-segments" type="number" min="3" max="64" step="1" value="32"></label>
         </div>
+        <div id="shape-special"></div>
         <div class="quick-actions"><button id="preview-shape">Xem trước</button><button id="apply-shape" class="accent">Cắt ngay</button></div>
         <button class="button secondary full" id="shape-parts" data-icon="scissors">Chọn phần cần giữ</button>
       </section>
@@ -159,6 +188,10 @@
               <button id="remove-inside">Xóa phần trong</button>
               <button id="remove-outside">Xóa phần ngoài</button>
               <button id="split-direct" class="accent">Tách thành 2 sản phẩm</button>
+            </div>
+            <div id="path-confirm" class="floating-bar shape-confirm" hidden>
+              <button id="path-cancel">Hủy</button><button id="path-region">Khép vùng</button>
+              <button class="accent" id="path-apply">Cắt theo nét</button>
             </div>
             <div class="canvas-corner"><span id="paper-label">200 × 200 mm</span></div>
             <div id="cursor-hud" class="cursor-hud" hidden aria-hidden="true"></div>
@@ -229,6 +262,23 @@
 </main>
 <section id="print-lesson" aria-label="Bài học để in"></section>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<dialog class="large-dialog" id="history-dialog" aria-labelledby="history-title">
+  <div class="dialog-header"><h2 id="history-title">Lịch sử &amp; phiên bản</h2><button data-close="history-dialog" class="icon-button" aria-label="Đóng">×</button></div>
+  <p class="muted">Kéo bước để đổi thứ tự. Chỉnh sửa trong bản nháp rồi kiểm tra các bước phía sau trước khi áp dụng.</p>
+  <div class="rev-main">
+    <div id="rev-list"></div>
+    <div id="rev-fields"></div>
+    <div>
+      <div id="rev-preview"></div>
+      <div class="rev-legend"><span>Bản so sánh</span><span>Bản nháp</span></div>
+      <select id="rev-compare" aria-label="So sánh với bài đã lưu"></select>
+      <button id="rev-restore" class="text-button">Khôi phục vào bản nháp</button>
+    </div>
+  </div>
+  <p id="rev-message" role="status"></p>
+  <div class="rev-name"><input id="rev-title" maxlength="120" aria-label="Tên phiên bản"><button id="rev-fork" class="button secondary" data-icon="save">Lưu bản riêng</button></div>
+  <div class="dialog-footer"><button id="rev-revert" class="text-button">Đặt lại</button><button class="button secondary" data-close="history-dialog">Hủy</button><button id="rev-accept" class="button primary">Áp dụng thay đổi</button></div>
+</dialog>
 <dialog id="scene-dialog" aria-labelledby="scene-title">
   <div class="dialog-header"><h2 id="scene-title">Không gian 3D</h2><button data-close="scene-dialog" class="icon-button" aria-label="Đóng">×</button></div>
   <div class="dual-fields">
