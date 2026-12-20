@@ -1,3 +1,5 @@
+import {compileData,timeline,snapTargets} from './cache.js';
+import {compute} from './tasks.js';
 import {shapeHandles,transformBox,closestVertex} from './handles.js';
 import {connectedParts,DEFAULT_PAPER,LIMITS,initialState,applyOperation,worldPolygon,worldBounds,materialArea,appendOperation,validateLesson} from './engine.js';
 import {cross,distance,area,cutOutline,pathData,bounds} from './geometry.js';
@@ -37,23 +39,16 @@ function toast(message,error=false) {
 function report(error) { console.warn(error);toast(error?.message||'Có lỗi xảy ra.',true); }
 const state=()=>states[lesson.cursor];
 function blank(paper=DEFAULT_PAPER) {return {schemaVersion:1,title:'Bài gấp mới',paper:{...paper},operations:[],cursor:0};}
-function compile(candidate) {
-  const validated=validateLesson(candidate),snapshots=[initialState(validated.paper)];
-  let vertexBudget=4;
-  for(const op of validated.operations) {
-    const next=applyOperation(snapshots.at(-1),op);
-    vertexBudget+=next.pieces.reduce((sum,p)=>sum+p.polygon.length,0);
-    if(vertexBudget>LIMITS.snapshotVertices) throw new Error('Bài học quá phức tạp để hiển thị. Hãy giảm số bước hoặc độ chi tiết.');
-    snapshots.push(next);
-  }
-  return {validated,snapshots};
-}
+const compile=candidate=>timeline(compileData(candidate));
+let loadRequest=0;
 function confirmReplace() {
   return !dirty?Promise.resolve(true):askConfirm({title:'Thay bài đang mở?',message:'Bài hiện tại có thay đổi chưa lưu vào thư viện, bản nháp sẽ bị ghi đè. Bấm Hủy nếu muốn Lưu bài hoặc Xuất JSON trước.',ok:'Thay bài',danger:true});
 }
 const openLesson=(candidate,options)=>loadLesson(candidate,options).catch(error=>{report(error);return false;});
 async function loadLesson(candidate,{ask=true,id=null,isDirty=false}={}) {
-  const {validated,snapshots}=compile(candidate);
+  const request=++loadRequest,stamp=revision;
+  const {validated,snapshots}=timeline(await compute('compile',candidate,documentToken));
+  if(request!==loadRequest||stamp!==revision)return false;
   if(ask&&!await confirmReplace()) return false;
   pause();setMobileResult(false);learning=false;lesson=validated;states=snapshots;savedId=id;dirty=isDirty;revision++;documentToken++;
   shapePreview=false;draftPoints=[];drag=null;measurement=null;zoomBox=fitBox(state());
@@ -85,16 +80,19 @@ async function commit(op) {
   if(learning) {toast('Thoát chế độ học để chỉnh sửa.');return false;}
   try {
     const next=validateLesson(appendOperation(lesson,op));
-    const nextState=applyOperation(state(),next.operations.at(-1));
-    const nextStates=[...states.slice(0,lesson.cursor+1),nextState];
-    const vertexCost=nextStates.reduce((total,s)=>total+s.pieces.reduce((count,p)=>count+p.polygon.length,0),0);
-    if(vertexCost>LIMITS.snapshotVertices)throw new Error('Bài học quá phức tạp. Hãy lưu bài hiện tại và bắt đầu bài mới.');
+    const stamp=revision;
+    const operation=next.operations.at(-1);
+    const nextState=state().pieces.length>350||operation.type==='profile'
+      ? (await compute('apply',{state:state(),op:operation},documentToken)).snapshot
+      : applyOperation(state(),operation);
+    if(stamp!==revision)return false;
+    states.check(lesson.cursor,nextState);
     if(lesson.cursor<lesson.operations.length) {
       const token=documentToken,cursor=lesson.cursor,total=lesson.operations.length,dropped=total-cursor;
       const ok=await askConfirm({title:'Thay thế các bước phía sau?',message:`Bạn đang ở bước ${cursor}/${total}. Thao tác mới sẽ xóa ${dropped} bước phía sau và không thể làm lại chúng nữa.`,ok:'Thay thế',danger:true});
       if(!ok||token!==documentToken||cursor!==lesson.cursor||total!==lesson.operations.length) return false;
     }
-    pause();playFromStart=false;states=nextStates;lesson=next;shapePreview=false;draftPoints=[];drag=null;measurement=null;
+    pause();playFromStart=false;states.append(next,nextState);lesson=next;shapePreview=false;draftPoints=[];drag=null;measurement=null;
     if(op.type==='fold'||op.type==='unfold'||op.part||op.keep==='inside') zoomBox=fitBox(state());
     touch();
     render(true);
@@ -178,16 +176,35 @@ function render(rebuild=false) {
   $('timeline').querySelectorAll('[data-step]').forEach(b=>{const i=Number(b.dataset.step);b.classList.toggle('active',i===lesson.cursor);b.classList.toggle('future',i>lesson.cursor);b.setAttribute('aria-current',i===lesson.cursor?'step':'false');});
   updateHint();
 }
+function paintStep(button) {
+  const i=Number(button.dataset.step);
+  if(!lesson||!button.isConnected||i>=states.length||button.dataset.ready)return;
+  button.firstElementChild.outerHTML=thumbnail(states[i],true);
+  button.dataset.ready='1';
+}
+const visibleSteps=new IntersectionObserver(entries=>{
+  for(const entry of entries) if(entry.isIntersecting) paintStep(entry.target);
+},{root:$('timeline'),rootMargin:'0px 90px'});
 function renderTimeline() {
-  const root=$('timeline');root.replaceChildren();
-  states.forEach((s,i)=>{
-    const op=i?lesson.operations[i-1]:null;
-    const button=document.createElement('button');button.className='timeline-step';button.dataset.step=i;
-    button.innerHTML=thumbnail(s,true)+`<span class="step-index">${String(i).padStart(2,'0')}</span>`;
-    const label=document.createElement('span');label.className='step-label';label.textContent=shortLabel(op);button.append(label);
-
-    button.title=i?description(op):'Tờ giấy ban đầu';button.addEventListener('click',()=>goto(i));root.append(button);
-  });
+  const root=$('timeline');
+  while(root.children.length>states.length) {
+    visibleSteps.unobserve(root.lastElementChild);
+    root.lastElementChild.remove();
+  }
+  for(let i=0;i<states.length;i++) {
+    const op=lesson.operations[i-1];
+    const key=[documentToken,lesson.paper.front,lesson.paper.back,JSON.stringify(op)].join('/');
+    let button=root.children[i];
+    if(button?.stepKey===key) continue;
+    if(button)visibleSteps.unobserve(button);
+    const node=document.createElement('button');
+    node.stepKey=key;node.className='timeline-step';node.dataset.step=i;
+    node.innerHTML=`<svg aria-hidden="true"></svg><span class="step-index">${String(i).padStart(2,'0')}</span>`;
+    const label=document.createElement('span');label.className='step-label';label.textContent=shortLabel(op);node.append(label);
+    node.title=i?description(op):'Tờ giấy ban đầu';node.addEventListener('click',()=>goto(i));
+    if(button)button.replaceWith(node);else root.append(node);
+    visibleSteps.observe(node);
+  }
 }
 function editorScale() {const m=$('editor').getScreenCTM();return m&&Math.abs(m.a)>1e-6?1/Math.abs(m.a):.5;}
 function draftOverlay() {
@@ -232,16 +249,30 @@ function renderCanvases() {
   $('grid-btn').setAttribute('aria-pressed',String($('grid-toggle').checked));
   $('snap-btn').setAttribute('aria-pressed',String($('snap-toggle').checked));
   renderSVG($('editor'),state(),{folded:true,grid:$('grid-toggle').checked,gridSize:Number($('grid-size').value),margin:Math.max(0,Math.min(50,Number($('margin').value)||0)),mesh:$('mesh-toggle').checked,box:zoomBox,paperGuide:true,overlay:draftOverlay()});
-  renderResult();
+  const key=[documentToken,revision,previewFolded,showCreases,learning,shapePreview,tool].join();
+  if(renderResult.key!==key||shapePreview)renderResult();
+  renderResult.key=key;
   $('preview-flat').setAttribute('aria-pressed',String(!previewFolded));
   $('preview-folded').setAttribute('aria-pressed',String(previewFolded));
   $('crease-toggle').hidden=previewFolded;
   $('zoom-label').textContent=Math.round(fitBox(state()).width/zoomBox.width*100)+'%';
 }
-let resultTimer;
+let resultTimer,resultSerial=0;
 function queueResult() {
   clearTimeout(resultTimer);
-  resultTimer=setTimeout(renderResult,75);
+  const id=++resultSerial;
+  resultTimer=setTimeout(async()=>{
+    const polygon=shapePreview&&isShapeTool()&&shapePolygon(null),stamp=revision;
+    if(!polygon)return renderResult();
+    try {
+      const {snapshot,parts}=await compute('apply',{state:state(),op:{type:'cut',polygon}},documentToken);
+      if(id!==resultSerial||stamp!==revision||!shapePreview)return;
+      counts.set(snapshot,parts.length);
+      renderResult({snapshot,caption:'Xem trước'});
+    } catch {
+      if(id===resultSerial&&stamp===revision&&shapePreview)renderResult({snapshot:state(),caption:'Kiểm tra vùng cắt',invalid:true});
+    }
+  },45);
 }
 function previewResult() {
   if(!shapePreview||!isShapeTool()||learning) return {snapshot:state(),caption:'Thành phẩm'};
@@ -255,10 +286,12 @@ function previewResult() {
   }
   return {snapshot:state(),caption:'Kiểm tra vùng cắt',invalid:true};
 }
-function renderResult() {
+function renderResult(preview) {
+  ++resultSerial;
   clearTimeout(resultTimer);
-  const {snapshot:result,caption,invalid}=previewResult();
+  const {snapshot:result,caption,invalid}=preview||previewResult();
   const pending=shapePreview&&isShapeTool()&&!learning;
+  renderResult.key=null;
   $('result-title').textContent=caption;
   const creases=!previewFolded&&showCreases?creaseSegments(lesson.operations,states,lesson.cursor):[];
   renderSVG($('preview'),result,{folded:previewFolded,creases});
@@ -337,7 +370,7 @@ function pointerPosition(e,{snap=true,track=false}={}) {
   let p=[pt.x,pt.y],snapped=null,locked=false;
   if(snap&&!e.altKey&&$('snap-toggle').checked) {
     const step=Number($('grid-size').value),candidates=[];
-    if(state().pieces.length<400) for(const piece of state().pieces) for(const v of worldPolygon(piece)) candidates.push([v,'vertex']);
+    candidates.push(...snapTargets(state(),p,9/Math.max(Math.abs(matrix.a),.01)));
     const {width:w,height:h}=lesson.paper;
     candidates.push([[w/2,h/2],'center'],[[w/2,0],'edge'],[[w/2,h],'edge'],[[0,h/2],'edge'],[[w,h/2],'edge']);
     candidates.push([[Math.round(p[0]/step)*step,Math.round(p[1]/step)*step],'grid']);
@@ -417,10 +450,11 @@ $('cut-region').addEventListener('click',()=>cutRegion());
 const regionDialog=$('region-dialog');
 const sides=['outside','inside'];
 let sideNames,choices,pendingCut;
-function offerCut(op) {
+async function offerCut(op) {
   try {
-    const result=applyOperation(state(),op);
-    const parts=connectedParts(result.pieces);
+    const stamp=revision;
+    const {parts}=await compute('apply',{state:state(),op},documentToken);
+    if(stamp!==revision||regionDialog.open)return;
     if(parts.length<=1||parts.length<=pieceCount(state())) return commit(op);
     pause();
     pendingCut=op;
@@ -811,7 +845,7 @@ function changePaperColors(front,back) {
   if(learning) return;
   lesson.paper={...lesson.paper,front,back};
   // Snapshots share the same paper, but their geometry is independent.
-  for(const snapshot of states) snapshot.paper=lesson.paper;
+  states.recolor(lesson.paper);
   $('front-color').value=front;
   $('back-color').value=back;
   touch();
@@ -1140,7 +1174,9 @@ for(const id of ['threshold','image-resolution','image-invert','image-symmetry']
 $('generate-lesson').addEventListener('click',async()=>{
   if(!imageMask)return;
   try {
-    generated=planSilhouette(imageMask,{symmetric:$('image-symmetry').checked,size:200,title:'Silhouette từ ảnh'});
+    const token=imageToken;
+    generated=await compute('plan',{mask:imageMask,options:{symmetric:$('image-symmetry').checked,size:200,title:'Silhouette từ ảnh'}},token);
+    if(token!==imageToken)return;
     if(await loadLesson(generated,{isDirty:true})) { $('image-dialog').close();toast(`Đã tạo ${generated.operations.length} bước. Mở chế độ học để xem từ đầu.`);}
   }catch(error){report(error);}
 });

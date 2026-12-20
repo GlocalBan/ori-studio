@@ -76,6 +76,7 @@ with sync_playwright() as p:
         page.click('#image-btn')
         page.click('#image-example')
         page.click('#generate-lesson')
+        page.wait_for_selector('#image-dialog', state='hidden')
         assert page.locator('.timeline-step').count() > 5
         with page.expect_download() as event:
             page.click('#export-btn')

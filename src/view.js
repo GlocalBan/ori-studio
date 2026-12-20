@@ -44,7 +44,12 @@ export function fitBox(state,folded=true) {
   return {x:b.x-pad-Math.max(0,30-b.width)/2,y:b.y-pad-Math.max(0,30-b.height)/2,
     width:Math.max(b.width,30)+pad*2,height:Math.max(b.height,30)+pad*2};
 }
+const pathCache=new WeakMap();
 function paths(state,folded,mesh=false) {
+  const key=[folded,mesh,state.paper.front,state.paper.back].join('/');
+  let cache=pathCache.get(state);
+  if(!cache)pathCache.set(state,cache=new Map());
+  if(cache.has(key))return cache.get(key);
   const groups=[];
   for(const piece of state.pieces) {
     const poly=folded?worldPolygon(piece):piece.polygon;
@@ -56,7 +61,10 @@ function paths(state,folded,mesh=false) {
     if(groups.length&&groups.at(-1).fill===fill)groups.at(-1).d+=d;
     else groups.push({fill,d});
   }
-  return groups.map(g=>`<path d="${g.d}" fill="${g.fill}" fill-rule="nonzero"${mesh?' stroke="#745f50" stroke-width=".22"':''}/>`).join('');
+  const markup=groups.map(g=>`<path d="${g.d}" fill="${g.fill}" fill-rule="nonzero"${mesh?' stroke="#745f50" stroke-width=".22"':''}/>`).join('');
+  if(cache.size>=5) cache.clear();
+  cache.set(key,markup);
+  return markup;
 }
 
 /* Paper material: two soft shadows (contact + ambient) and a fine fibre grain,
@@ -123,7 +131,14 @@ function creaseMarkup(creases,clipId,width) {
 let uid=0;
 export function renderSVG(svg,state,options={}) {
   const {folded=true,grid=false,gridSize=10,margin=0,mesh=false,box=fitBox(state,folded),overlay='',paperGuide=false,creases=[],texture=true}=options;
-  const id='g'+(++uid),w=state.paper.width,h=state.paper.height;
+  const id=svg.artId||= 'g'+(++uid),w=state.paper.width,h=state.paper.height;
+  const space=svg.clientWidth+'x'+svg.clientHeight;
+  const key=[folded,mesh,texture,margin,paperGuide,creases.length,state.paper.front,state.paper.back].join('/');
+  const same=svg.lastSheet===state&&svg.lastKey===key&&svg.querySelector?.('[data-guides]');
+  const cameraKey=[box.x,box.y,box.width,box.height,grid,gridSize,space].join('/');
+  if(same&&cameraKey===svg.cameraKey){renderOverlay(svg,overlay);return;}
+  svg.cameraKey=cameraKey;
+  svg.lastSheet=state;svg.lastKey=key;
   svg.setAttribute('viewBox',`${box.x} ${box.y} ${box.width} ${box.height}`);
   let defs=texture?paperFilter(id+'-paper'):'',guides='';
   const scale=box.height/Math.max(1,svg.clientHeight);
@@ -134,8 +149,8 @@ export function renderSVG(svg,state,options={}) {
     const left=box.x+(box.width-width)/2,top=box.y+(box.height-height)/2;
     const step=gridSize*Math.max(1,Math.ceil(pixel*7/gridSize));
     const tick=step*Math.ceil(36*pixel/step);
-    defs+=`<pattern id="${id}-grid" width="${step}" height="${step}" x="${-step/2}" y="${-step/2}" patternUnits="userSpaceOnUse"><circle cx="${step/2}" cy="${step/2}" r="${.85*pixel}" fill="#b6c2ba"/></pattern>`;
-    guides=`<rect x="${left}" y="${top}" width="${width}" height="${height}" fill="url(#${id}-grid)"/>`;
+    guides+=`<pattern id="${id}-grid" width="${step}" height="${step}" x="${-step/2}" y="${-step/2}" patternUnits="userSpaceOnUse"><circle cx="${step/2}" cy="${step/2}" r="${.85*pixel}" fill="#b6c2ba"/></pattern>`;
+    guides+=`<rect x="${left}" y="${top}" width="${width}" height="${height}" fill="url(#${id}-grid)"/>`;
     const ruler=(horizontal)=>{
       const start=horizontal?left:top,extent=horizontal?width:height;
       let marks='';
@@ -151,19 +166,24 @@ export function renderSVG(svg,state,options={}) {
   }
   if(paperGuide) guides+=`<path d="${pathData(rect(0,0,w,h))}" fill="none" stroke="#9faf9e" stroke-width="${pixel}" stroke-dasharray="${4*pixel} ${4*pixel}"/>`;
   const inner=margin>0&&margin*2<Math.min(w,h)?`<path d="${pathData(rect(margin,margin,w-margin,h-margin))}" fill="none" stroke="#566e53" stroke-width="${.8*pixel}" stroke-dasharray="${3*pixel} ${3*pixel}" opacity=".45"/>`:'';
+  if(same) {
+    same.innerHTML=guides;
+    renderOverlay(svg,overlay);
+    return;
+  }
   const paper=paths(state,folded,mesh);
   let creaseLayer='';
   // Use one continuous light gradient across the entire sheet to avoid
   // seams along the convex decomposition of cuts.
   let finish='';
   if(texture) {
-    defs+=`<linearGradient id="${id}-light" x1="0" y1="0" x2=".72" y2="1"><stop stop-color="#fff5d6" stop-opacity=".23"/><stop offset=".52" stop-color="#fff" stop-opacity=".015"/><stop offset="1" stop-color="#411707" stop-opacity=".105"/></linearGradient><clipPath id="${id}-mask">${paper}</clipPath>`;
-    const b=folded?worldBounds(state):{x:0,y:0,width:w,height:h};
-    finish=`<rect x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" fill="url(#${id}-light)" clip-path="url(#${id}-mask)"/>`;
+    defs+=`<linearGradient id="${id}-light" x1="0" y1="0" x2=".72" y2="1"><stop stop-color="#fff5d6" stop-opacity=".23"/><stop offset=".52" stop-color="#fff" stop-opacity=".015"/><stop offset="1" stop-color="#411707" stop-opacity=".105"/></linearGradient>`;
+    // Painting the same paths directly avoids a giant SVG clip path for perforated sheets.
+    finish=paper.replace(/fill="#[0-9a-f]+"/gi,`fill="url(#${id}-light)"`);
   }
   if(creases.length&&!folded) {
-    if(!texture) defs+=`<clipPath id="${id}-mask">${paper}</clipPath>`;
-    creaseLayer=creaseMarkup(creases,id+'-mask',Math.max(w,h));
+    defs+=`<mask id="${id}-mask" mask-type="alpha">${paper}</mask>`;
+    creaseLayer=creaseMarkup(creases,id+'-mask',Math.max(w,h)).replace('clip-path=', 'mask=');
     if(texture&&creases.length<120) {
       const depth=Math.min(w,h)*.065;
       defs+=`<linearGradient id="${id}-ridge" x1="0" y1="0" x2="0" y2="1">
@@ -177,10 +197,10 @@ export function renderSVG(svg,state,options={}) {
         const sign=kind==='mountain'?1:-1;
         return `<rect x="0" y="${-depth}" width="${distance(a,b)}" height="${depth*2}" fill="url(#${id}-ridge)" transform="translate(${a}) rotate(${angle}) scale(1 ${sign})"/>`;
       });
-      finish+=`<g clip-path="url(#${id}-mask)">${ridges.join('')}</g>`;
+      finish+=`<g mask="url(#${id}-mask)">${ridges.join('')}</g>`;
     }
   }
-  svg.innerHTML=(defs?`<defs>${defs}</defs>`:'')+guides+`<g${texture?` filter="url(#${id}-paper)"`:''}>${paper}${finish}</g>`+creaseLayer+inner+`<g data-overlay>${overlay}</g>`;
+  svg.innerHTML=(defs?`<defs>${defs}</defs>`:'')+`<g data-guides>${guides}</g><g${texture?` filter="url(#${id}-paper)"`:''}>${paper}${finish}</g>`+creaseLayer+inner+`<g data-overlay>${overlay}</g>`;
 }
 /** Redraw only the interactive overlay layer (snap ring, drafts) without re-rendering paper. */
 export function renderOverlay(svg,overlay) {

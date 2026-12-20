@@ -111,9 +111,14 @@ export function applyOperation(state, op) {
     if(op.type==='region'&&op.keep==='inside') return keepInterior(state,cutters);
     pieces=state.pieces;
     for(const cutter of cutters) {
-      const remaining=[];
+      const remaining=[],box=bounds([cutter]);
       for (const piece of pieces) {
-        for (const poly of subtractConvex(worldPolygon(piece),cutter)) {
+        const polyWorld=worldPolygon(piece);
+        if(polyWorld.every(p=>p[0]<=box.x)||polyWorld.every(p=>p[0]>=box.x+box.width)||
+           polyWorld.every(p=>p[1]<=box.y)||polyWorld.every(p=>p[1]>=box.y+box.height)) {
+          remaining.push(piece);continue;
+        }
+        for (const poly of subtractConvex(polyWorld,cutter)) {
           remaining.push(originalPiece(poly,piece.matrix));
         }
         if (remaining.length>LIMITS.pieces) throw new Error('Quá nhiều mảnh giấy. Hãy giảm số vết cắt.');
