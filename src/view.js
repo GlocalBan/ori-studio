@@ -73,23 +73,28 @@ function surfacePath(pieces,folded) {
   }
   return pieces.map(piece=>pathData(ccw(folded?worldPolygon(piece):piece.polygon))).join('');
 }
-function paths(state,folded,mesh=false) {
-  const key=[folded,mesh,state.paper.front,state.paper.back].join('/');
+function paperFaces(state,folded,mesh=false) {
+  const key=[folded,mesh].join('/');
   let cache=pathCache.get(state);
   if(!cache)pathCache.set(state,cache=new Map());
   if(cache.has(key))return cache.get(key);
   const groups=[];
   for(const piece of state.pieces) {
     const m=piece.matrix,front=!folded||m[0]*m[3]-m[1]*m[2]>0;
-    const fill=front?state.paper.front:state.paper.back;
     const id=folded?faceId(piece):'sheet';
-    if(mesh||!groups.length||groups.at(-1).id!==id)groups.push({id,fill,pieces:[]});
+    if(mesh||!groups.length||groups.at(-1).id!==id)groups.push({id,front,pieces:[]});
     groups.at(-1).pieces.push(piece);
   }
-  const markup=groups.map(g=>`<path d="${surfacePath(g.pieces,folded)}" fill="${g.fill}" fill-rule="nonzero"${mesh?' stroke="#745f50" stroke-width=".22"':''}/>`).join('');
-  if(cache.size>=5) cache.clear();
-  cache.set(key,markup);
-  return markup;
+  const faces=groups.map(g=>({front:g.front,d:surfacePath(g.pieces,folded)}));
+  cache.set(key,faces);
+  return faces;
+}
+function paths(state,folded,mesh=false,drawing=false) {
+  const stroke=mesh?' stroke="#745f50" stroke-width=".22"':drawing?' stroke="#34485e" stroke-width="1.55" stroke-linejoin="round" vector-effect="non-scaling-stroke"':'';
+  return paperFaces(state,folded,mesh).map(({front,d})=>{
+    const fill=drawing?(front?'#fffef9':'#e0eaf6'):(front?state.paper.front:state.paper.back);
+    return `<path d="${d}" fill="${fill}" fill-rule="nonzero"${stroke}/>`;
+  }).join('');
 }
 
 /* Paper material: two soft shadows (contact + ambient) and a fine fibre grain,
@@ -180,17 +185,19 @@ function creaseMarkup(creases,clipId,width) {
 
 let uid=0;
 export function renderSVG(svg,state,options={}) {
-  const {folded=true,grid=false,gridSize=10,margin=0,mesh=false,box=fitBox(state,folded),overlay='',paperGuide=false,creases=[],texture=true}=options;
+  const {folded=true,grid=false,gridSize=10,margin=0,mesh=false,box=fitBox(state,folded),overlay='',paperGuide=false,creases=[],drawing=false,texture=true}=options;
   const id=svg.artId||= 'g'+(++uid),w=state.paper.width,h=state.paper.height;
   const space=svg.clientWidth+'x'+svg.clientHeight;
-  const key=[folded,mesh,texture,margin,paperGuide,creases.length,state.paper.front,state.paper.back].join('/');
+  const key=[folded,mesh,drawing,texture,margin,paperGuide,creases.length,state.paper.front,state.paper.back].join('/');
   const same=svg.lastSheet===state&&svg.lastKey===key&&svg.querySelector?.('[data-guides]');
   const cameraKey=[box.x,box.y,box.width,box.height,grid,gridSize,space].join('/');
   if(same&&cameraKey===svg.cameraKey){renderOverlay(svg,overlay);return;}
   svg.cameraKey=cameraKey;
   svg.lastSheet=state;svg.lastKey=key;
   svg.setAttribute('viewBox',`${box.x} ${box.y} ${box.width} ${box.height}`);
-  let defs=texture?paperFilter(id+'-paper'):'',guides='';
+  let defs=drawing?`<filter id="${id}-paper" x="-15%" y="-15%" width="130%" height="135%">
+    <feDropShadow dx="0" dy="1.7" stdDeviation="1.8" flood-color="#152d43" flood-opacity=".22"/>
+  </filter>`:texture?paperFilter(id+'-paper'):'',guides='',rulers='';
   const scale=box.height/Math.max(1,svg.clientHeight);
   const pixel=Math.max(scale,box.width/Math.max(1,svg.clientWidth));
   if(grid) {
@@ -199,7 +206,7 @@ export function renderSVG(svg,state,options={}) {
     const left=box.x+(box.width-width)/2,top=box.y+(box.height-height)/2;
     const step=gridSize*Math.max(1,Math.ceil(pixel*7/gridSize));
     const divisions=Math.ceil(46*pixel/step);
-    guides+=`<pattern id="${id}-grid" width="${step}" height="${step}" x="${-step/2}" y="${-step/2}" patternUnits="userSpaceOnUse"><circle cx="${step/2}" cy="${step/2}" r="${.94*pixel}" fill="#a8b8c7"/></pattern>`;
+    guides+=`<pattern id="${id}-grid" width="${step}" height="${step}" x="${-step/2}" y="${-step/2}" patternUnits="userSpaceOnUse"><circle cx="${step/2}" cy="${step/2}" r="${(drawing?1.02:.94)*pixel}" fill="${drawing?'#637e98':'#a8b8c7'}" fill-opacity="${drawing?.54:1}"/></pattern>`;
     guides+=`<rect x="${left}" y="${top}" width="${width}" height="${height}" fill="url(#${id}-grid)"/>`;
     const edge=23*pixel;
     function ruler(horizontal) {
@@ -215,24 +222,25 @@ export function renderSVG(svg,state,options={}) {
       }
       return `<path stroke="#91a5b7" stroke-width="${pixel}" d="${ticks}"/>`+marks;
     }
-    guides+=`<path fill="#e9eff5" d="M${left} ${top}h${width}v${edge}H${left+edge}V${top+height}H${left}Z"/>`;
-    guides+=`<g fill="#435871" font-size="${11.5*pixel}" font-weight="500" text-anchor="middle">${ruler(true)}${ruler(false)}</g>`;
+    rulers+=`<path fill="#edf2f8" d="M${left} ${top}h${width}v${edge}H${left+edge}V${top+height}H${left}Z"/>`;
+    rulers+=`<g fill="#304760" font-size="${12*pixel}" font-weight="600" text-anchor="middle">${ruler(true)}${ruler(false)}</g>`;
   }
   // The unfolded sheet border only has meaning on the original working plane.
   const flat=paperGuide&&!state.pieces.some(p=>p.face||p.pose);
-  if(flat) guides+=`<path d="${pathData(rect(0,0,w,h))}" fill="none" stroke="#8096aa" stroke-width="${pixel}" stroke-dasharray="${4*pixel} ${4*pixel}"/>`;
+  if(flat&&!drawing) guides+=`<path d="${pathData(rect(0,0,w,h))}" fill="none" stroke="#8096aa" stroke-width="${pixel}" stroke-dasharray="${4*pixel} ${4*pixel}"/>`;
   if(same) {
     same.innerHTML=guides;
+    svg.querySelector('[data-rulers]').innerHTML=rulers;
     renderOverlay(svg,overlay);
     return;
   }
   const inner=marginPath(state,margin);
-  const paper=paths(state,folded,mesh);
+  const paper=paths(state,folded,mesh,drawing);
   let creaseLayer='';
   // Use one continuous light gradient across the entire sheet to avoid
   // seams along the convex decomposition of cuts.
   let finish='';
-  if(texture) {
+  if(texture&&!drawing) {
     defs+=`<linearGradient id="${id}-light" x1="0" y1="0" x2=".72" y2="1"><stop stop-color="#fff5d6" stop-opacity=".24"/><stop offset=".52" stop-color="#fff" stop-opacity=".02"/><stop offset="1" stop-color="#581827" stop-opacity=".135"/></linearGradient>`;
     // Painting the same paths directly avoids a giant SVG clip path for perforated sheets.
     finish=paper.replace(/fill="#[0-9a-f]+"/gi,`fill="url(#${id}-light)"`);
@@ -256,7 +264,10 @@ export function renderSVG(svg,state,options={}) {
       finish+=`<g mask="url(#${id}-mask)">${ridges.join('')}</g>`;
     }
   }
-  svg.innerHTML=(defs?`<defs>${defs}</defs>`:'')+`<g data-guides>${guides}</g><g${texture?` filter="url(#${id}-paper)"`:''}>${paper}${finish}</g>`+creaseLayer+inner+`<g data-overlay>${overlay}</g>`;
+  const gridLayer=`<g data-guides pointer-events="none">${guides}</g>`;
+  const sheet=`<g${texture||drawing?` filter="url(#${id}-paper)"`:''}>${paper}${finish}</g>`;
+  svg.innerHTML=(defs?`<defs>${defs}</defs>`:'')+(drawing?sheet+gridLayer:gridLayer+sheet)+creaseLayer+inner+
+    `<g data-overlay>${overlay}</g><g data-rulers pointer-events="none">${rulers}</g>`;
 }
 /** Redraw only the interactive overlay layer (snap ring, drafts) without re-rendering paper. */
 export function renderOverlay(svg,overlay) {
@@ -346,10 +357,23 @@ export function dimensionBadge(x,y,text,scale=1) {
   return `<g pointer-events="none"><rect x="${x-width/2}" y="${y-height/2}" width="${width}" height="${height}" rx="${height/2}" fill="#22362f" fill-opacity=".88"/>`+
     `<text x="${x}" y="${y+font*.36}" text-anchor="middle" fill="#ffffff" font-size="${font}" font-weight="600" font-family="Inter,Segoe UI,sans-serif">${escapeHTML(text)}</text></g>`;
 }
+// Constant screen-space contrast is independent of the physical blade width.
+export function inkOverlay(lines,width,pixel,active=false) {
+  const points=lines[0];
+  if(!points?.length)return '';
+  const path=lines.map(line=>'M'+line.map(([x,y])=>x.toFixed(4)+','+y.toFixed(4)).join('L')).join('');
+  const ink=Math.max(2.6*pixel,width);
+  const marker=([x,y],r,color)=>`<circle cx="${x}" cy="${y}" r="${r*pixel}" stroke="#fff" stroke-width="${2*pixel}" fill="${color}"/>`;
+  return `<g data-ink pointer-events="none" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path d="${path}" stroke="#fff" stroke-width="${ink+3.2*pixel}" stroke-opacity=".96"/>
+    <path d="${path}" stroke="#b50946" stroke-width="${ink}"/>
+    ${marker(points[0],4.5,'#142c4b')}${marker(points.at(-1),active?4:5,'#b50946')}</g>`;
+}
 export function operationOverlay(op,state,{draft=false,scale=.5}={}) {
   if(!op||op.disabled) return '';
   if(op.type==='profile')return op.regions.map(rings=>`<path d="${rings.map(pathData).join('')}" fill-rule="evenodd" fill="#c92353" fill-opacity=".2" stroke="#911b40" stroke-width="${1.5*scale}" stroke-dasharray="${5*scale} ${3*scale}"/>`).join('');
-  if(op.type==='slit') return `<polyline points="${op.points.join(' ')}" fill="none" stroke="#991e40" stroke-width="${Math.max(op.width??.6,1.75*scale)}" stroke-linecap="square" stroke-linejoin="round"/>`+
+  if(op.type==='slit') return `<polyline points="${op.points.join(' ')}" fill="none" stroke="white" stroke-width="${Math.max(op.width??.6,2.6*scale)+3*scale}" stroke-linecap="square" stroke-linejoin="round"/>`+
+    `<polyline points="${op.points.join(' ')}" fill="none" stroke="#991e40" stroke-width="${Math.max(op.width??.6,2.6*scale)}" stroke-linecap="square" stroke-linejoin="round"/>`+
     op.points.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="${4.5*scale}" fill="white" stroke="#991e40" stroke-width="${1.7*scale}"/>`).join('');
   if(op.type==='region'&&op.keep==='inside') {
     const {x,y,width,height}=worldBounds(state);
@@ -362,30 +386,38 @@ export function operationOverlay(op,state,{draft=false,scale=.5}={}) {
     let out='';
     if(op.side) {
       const r=op.angle===undefined?reflection(a,b):flapTransform(a,b,Math.abs(op.angle)/180);
-      let moving='',ghost='';
-      for(const piece of state.pieces) {
-        const part=clipHalfPlane(worldPolygon(piece),a,b,op.side);
-        if(!part.length) continue;
-        moving+=pathData(part);
-        ghost+=pathData(part.map(p=>applyMatrix(r,p)));
+      // Clip merged face contours once. Outlining each triangle of a cut
+      // would put the internal mesh across the entire landing preview.
+      const {x,y,width,height}=worldBounds(state),pad=4*scale;
+      const clip=clipHalfPlane(rect(x-pad,y-pad,x+width+pad,y+height+pad),a,b,op.side);
+      if(clip.length) {
+        const id='flap-'+(++uid);
+        const faces=paperFaces(state,true).map(({d})=>`<path d="${d}"/>`).join('');
+        out+=`<defs><clipPath id="${id}-clip"><path d="${pathData(clip)}"/></clipPath>`+
+          `<g id="${id}" clip-path="url(#${id}-clip)">${faces}</g></defs>`+
+          `<use href="#${id}" transform="matrix(${r.join(' ')})" fill="#447fd8" fill-opacity=".16" stroke="#2258ab" stroke-width="${1.65*scale}" stroke-linejoin="round" stroke-dasharray="${5*scale} ${3*scale}"/>`+
+          `<use href="#${id}" opacity=".32" fill="#009581"/>`;
       }
-      // Orthographic projection of the destination, then the moving flap.
-      if(ghost) out+=`<path d="${ghost}" fill="#589477" fill-opacity=".1" stroke="#436f51" stroke-width=".55" stroke-dasharray="1.6 1.2" stroke-opacity=".8"/>`;
-      if(moving) out+=`<path d="${moving}" fill="#589477" fill-opacity=".24"/>`;
     }
-    const x=a[0]-dx/len*1000,y=a[1]-dy/len*1000,X=b[0]+dx/len*1000,Y=b[1]+dy/len*1000;
-    out+=`<path d="M${x},${y}L${X},${Y}" stroke="#436f51" stroke-width=".8" stroke-dasharray="${op.kind==='mountain'?'4 1 1 1':'3 2'}"/>`;
-    for(const p of [a,b]) out+=`<circle cx="${p[0]}" cy="${p[1]}" r="1.7" fill="#fffefa" stroke="#436f51" stroke-width=".8"/>`;
+    const extra=Math.max(1000,4000*scale);
+    const x=a[0]-dx/len*extra,y=a[1]-dy/len*extra,X=b[0]+dx/len*extra,Y=b[1]+dy/len*extra;
+    const axis=`M${x},${y}L${X},${Y}`;
+    const dash=(op.kind==='mountain'?[10,3,2,3]:[7,4]).map(n=>n*scale).join(' ');
+    out+=`<path d="${axis}" stroke="white" stroke-opacity=".86" stroke-width="${4*scale}"/>`+
+      `<path d="${axis}" stroke="#005c56" stroke-width="${2.2*scale}" stroke-dasharray="${dash}"/>`;
+    for(const p of [a,b]) out+=`<circle cx="${p[0]}" cy="${p[1]}" r="${4.6*scale}" fill="#fff" stroke="#005c56" stroke-width="${2*scale}"/>`;
     if(op.side) {
       const ux=dx/len,uy=dy/len,nx=-uy*op.side,ny=ux*op.side,cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2;
-      const reach=Math.min(18,Math.max(9,len*.12));
+      const reach=Math.min(42*scale,Math.max(24*scale,len*.12));
       const start=[cx+nx*reach,cy+ny*reach],end=[cx-nx*reach,cy-ny*reach],ctrl=[cx+ux*reach*1.1,cy+uy*reach*1.1];
       // Tangent at the end of the quadratic curve gives the arrowhead direction.
       let tx=end[0]-ctrl[0],ty=end[1]-ctrl[1];const tl=Math.hypot(tx,ty)||1;tx/=tl;ty/=tl;
-      const head=3.2,hx=-ty,hy=tx;
+      const head=9*scale,hx=-ty,hy=tx;
       const left=[end[0]-tx*head+hx*head*.6,end[1]-ty*head+hy*head*.6],right=[end[0]-tx*head-hx*head*.6,end[1]-ty*head-hy*head*.6];
-      out+=`<path d="M${start}Q${ctrl} ${end}" fill="none" stroke="#33573f" stroke-width="1.1" stroke-linecap="round"/>`+
-        `<path d="M${left}L${end}L${right}" fill="none" stroke="#33573f" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>`;
+      const arrow=`M${start}Q${ctrl} ${end}M${left}L${end}L${right}`;
+      out+=`<g fill="none" stroke-linecap="round" stroke-linejoin="round">`+
+        `<path d="${arrow}" stroke="white" stroke-width="${5.5*scale}"/>`+
+        `<path d="${arrow}" stroke="#004f4e" stroke-width="${2.6*scale}"/></g>`;
     }
     return out;
   }

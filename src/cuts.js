@@ -1,5 +1,5 @@
-import {outline,pattern,stroke,shapes} from './drawing.js';
-import {area,regionCutters} from './geometry.js';
+import {outline,pattern,stroke,roundStroke,shapes} from './drawing.js';
+import {area,cleanPolygon,regionCutters} from './geometry.js';
 const $=id=>document.getElementById(id);
 const num=id=>$(id).valueAsNumber;
 const shapeNames={star:'Ngôi sao',polygon:'Đa giác',arc:'Cung tròn',ring:'Vành khăn',rect:'Chữ nhật',triangle:'Tam giác',ellipse:'Ellipse'};
@@ -78,11 +78,15 @@ export function cutControls(api) {
   }
   function path(points,keep) {
     const info=layers(),width=num('slit-width');
+    const curved=current==='freehand'||current==='bezier';
+    // Returning the pen exactly to the start closes the ring only once.
+    if(keep&&curved)points=cleanPolygon(points);
     if(keep&&points.length<=64)regionCutters(points);
     if(!info.advanced&&points.length<=64&&['line','polyline'].includes(current))
       return keep?{type:'region',polygon:points,keep,note:''}:{type:'slit',points,width,note:''};
     if(keep&&area(points)<.00001)throw new Error('Vùng kín quá nhỏ.');
-    return profile(keep?[[points]]:stroke(points,width),keep||'outside',info);
+    const draw=curved?roundStroke:stroke;
+    return profile(keep?[[points]]:draw(points,width),keep||'outside',info);
   }
   $('more-tools').onclick=()=>{
     const el=$('extra-grid');el.hidden=!el.hidden;
@@ -95,5 +99,11 @@ export function cutControls(api) {
   $('custom-shape').onchange=()=>{sync(current);api.refresh();};
   special.addEventListener('input',api.refresh);
   $('copy-settings').oninput=()=>{sync(current);api.refresh();};
-  return {sync,path,shape,names:shapeNames};
+  // Reuse the cut transforms for the ink without building a polygon per segment.
+  function centerlines(points) {
+    const mode=$('pattern').value;
+    if(mode==='none')return [points];
+    return pattern([[points]],{mode,...values(patternInputs,'pat-')}).map(rings=>rings[0]);
+  }
+  return {sync,path,shape,centerlines,names:shapeNames};
 }

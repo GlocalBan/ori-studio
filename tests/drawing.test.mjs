@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pattern,bezier,outline,stroke,simplify} from '../src/drawing.js';
+import {pattern,bezier,outline,stroke,simplify,smoothStroke,roundStroke} from '../src/drawing.js';
 import {traceMask,vectorLesson} from '../src/trace.js';
-import {initialState,applyOperation,materialArea,validateLesson,appendOperation,DEFAULT_PAPER} from '../src/engine.js';
+import {initialState,applyOperation,materialArea,validateLesson,appendOperation,connectedParts,DEFAULT_PAPER} from '../src/engine.js';
 import {rect} from '../src/geometry.js';
 import {snapTargets} from '../src/cache.js';
 import {outlineArt} from '../src/output.js';
@@ -30,6 +30,48 @@ test('a cubic stroke respects its endpoints and can split through the sheet',()=
   const out=applyOperation(square,profile(stroke(pts,.6)));
   assert.ok(materialArea(out)<39900);
   assert.equal(simplify([[0,0],[1,.01],[2,0]],.1).length,2);
+});
+test('freehand smoothing removes jitter without moving either endpoint or changing the source',()=>{
+  const noisy=Array.from({length:201},(_,i)=>[i,100+2*Math.sin(i*Math.PI/2)]);
+  const raw=structuredClone(noisy),curve=smoothStroke(noisy,60,.5);
+  assert.deepEqual(noisy,raw);
+  assert.deepEqual(curve[0],raw[0]);
+  assert.deepEqual(curve.at(-1),raw.at(-1));
+  assert.ok(curve.every(p=>Math.abs(p[1]-100)<.2));
+  assert.ok(smoothStroke(raw,0,.5).some(p=>p[1]===102));
+});
+test('extra samples along the same segments do not change a smoothed corner',()=>{
+  const sparse=[[0,0],[30,40],[100,40],[100,120]];
+  const dense=[[0,0],[3,4],[15,20],[30,40],[40,40],[60,40],[100,40],[100,120]];
+  const result=smoothStroke(sparse,60,.5);
+  assert.ok(result.length>sparse.length);
+  assert.deepEqual(smoothStroke(dense,60,.5),result);
+  assert.deepEqual(smoothStroke([[3,4],[3,4],[3,4]],100,1),[[3,4]]);
+});
+test('the drawing budget keeps both ends and detail throughout a long noisy stroke',()=>{
+  const input=Array.from({length:8192},(_,i)=>[i/50,100+(i%2?1:-1)]);
+  const curve=smoothStroke(input,0,.5);
+  assert.ok(curve.length<=481);
+  assert.deepEqual(curve[0],input[0]);
+  assert.deepEqual(curve.at(-1),input.at(-1));
+  for(const x of [15,80,140])assert.ok(curve.some(p=>Math.abs(p[0]-x)<5));
+});
+test('round caps respect the physical kerf and doubling back removes the strip only once',()=>{
+  const a=[50,50],b=[150,50];
+  const removed=line=>40000-materialArea(applyOperation(square,profile(roundStroke(line,2))));
+  assert.ok(Math.abs(removed([a,b])-(200+Math.PI))<.05);
+  near(removed([a,b,a]),removed([a,b]));
+});
+test('curved edge cuts, crossing strokes and closed outlines separate the expected pieces',()=>{
+  const wave=Array.from({length:201},(_,i)=>[i,100+45*Math.sin(i*.049)]);
+  for(const path of [smoothStroke(wave,60,.5),[[50,50],[150,150],[50,150],[150,50]],
+    [[50,50],[150,50],[150,150],[50,150],[50,50]]]){
+    const regions=roundStroke(path,.6);
+    assert.equal(regions.length,1);
+    const after=applyOperation(square,profile(regions));
+    assert.equal(connectedParts(after.pieces).length,2);
+    assert.ok(materialArea(after)>39700);
+  }
 });
 test('tracing retains islands inside holes and keeps diagonal contacts disconnected',()=>{
   const grid=Array.from({length:20},(_,y)=>Array.from({length:20},(_,x)=>

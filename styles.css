@@ -176,6 +176,12 @@ summary:hover{color:var(--ink)}
 .coordinate-grid input{font-size:11.5px;padding:5px;min-width:0}
 .full{width:100%;margin-top:8px}
 #tool-settings{min-width:0}
+#smooth-settings{color:var(--ink-2);font-size:13px}
+#smooth-settings label,.smooth-scale{display:flex;align-items:center;justify-content:space-between}
+#smooth-settings label{font-weight:600}
+#smooth-value{font-variant-numeric:tabular-nums;background:var(--green-50);color:var(--green-strong);padding:2px 7px;border-radius:6px}
+#smooth{display:block;width:100%;margin:6px 0;cursor:pointer}
+.smooth-scale{font-size:12px;color:var(--muted)}
 #tool-buttons .tool:nth-child(7){margin-top:6px}
 .preferences summary{list-style:none;gap:9px;color:var(--ink);font-weight:600;padding:0 1px 3px;font-size:13px}
 .preferences summary:after{content:'';display:block;width:6px;height:6px;margin-left:auto;margin-right:4px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
@@ -216,6 +222,11 @@ h2{font-size:16px;font-weight:650;letter-spacing:-.22px;margin:0}
 .canvas-panel .canvas-caption{flex:none}
 #paper-label{font-size:12.5px;color:var(--muted);white-space:nowrap;border-left:1px solid var(--line-strong);padding-left:10px;margin-left:2px}
 .view-actions{margin-left:auto}
+#editor-wrap.drafting{background:#b6c7d8}
+#drawing-view{gap:6px;font-size:13px;font-weight:600}
+#drawing-view[aria-pressed=true]{color:white;background:var(--green)}
+@container(max-width:525px){#drawing-view span{display:none}}
+@container(max-width:355px){.view-actions button{padding:0 4px;min-width:30px}.view-actions{gap:2px}}
 @container(max-width:430px){#paper-label{display:none}}
 @container(max-width:480px){
   .panel-heading h2 .icon,#pointer-label,#pieces-label{display:none}

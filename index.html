@@ -77,6 +77,11 @@
         <button id="mobile-preview" data-icon="eye" aria-pressed="false">Thành phẩm</button>
       </div>
       <div id="tool-settings">
+      <div class="tool-section" id="smooth-settings" hidden>
+        <label for="smooth">Độ mượt <output for="smooth" id="smooth-value">60%</output></label>
+        <input id="smooth" type="range" min="0" max="100" step="1" value="60">
+        <div class="smooth-scale"><span>Sát nét tay</span><span>Mượt hơn</span></div>
+      </div>
       <details class="tool-section preferences" id="copy-settings" hidden>
         <summary data-icon="layers">Đối xứng &amp; nhân bản</summary>
         <label class="field">Kiểu lặp<select id="pattern">
@@ -106,7 +111,6 @@
           </div>
           <button class="button secondary full" id="resize-line">Đặt theo điểm đầu</button>
         </div>
-        <label id="smooth-settings" class="field" hidden>Làm mượt (mm)<input id="smooth" type="range" min=".05" max="3" step=".05" value=".4"></label>
         <div id="path-actions" hidden>
           <div class="quick-actions"><button id="remove-point">Bỏ điểm cuối</button><button id="finish-path">Cắt theo nét</button></div>
           <button class="button primary full" id="cut-region">Xem trước hai phần…</button>
@@ -185,12 +189,13 @@
             <h2 data-icon="workspace">Bàn gấp &amp; cắt</h2>
             <span id="paper-label">200 × 200 mm</span>
             <div class="view-actions">
+              <button id="drawing-view" data-icon="contrast" aria-pressed="true" title="Bật hoặc tắt chế độ tương phản trên bàn giấy" aria-label="Tương phản trên bàn giấy"><span>Tương phản</span></button>
               <button id="grid-btn" aria-label="Lưới và thước" aria-pressed="true" title="Lưới và thước (G)" data-icon="grid"></button>
               <button id="snap-btn" aria-label="Bám điểm" aria-pressed="true" title="Bám điểm" data-icon="magnet"></button>
               <button id="expand-editor" aria-label="Mở rộng bàn giấy" aria-pressed="false" title="Mở rộng bàn giấy" data-icon="expand"></button>
             </div>
           </div>
-          <div class="canvas-wrap" id="editor-wrap">
+          <div class="canvas-wrap drafting" id="editor-wrap">
             <svg id="editor" role="img" aria-label="Bàn giấy thao tác; có thể dùng các nút gấp nhanh hoặc tọa độ số" tabindex="0"></svg>
             <svg id="fold-motion" aria-hidden="true"></svg>
             <div id="region-tools" class="floating-bar" hidden role="group" aria-label="Cắt nối đoạn">

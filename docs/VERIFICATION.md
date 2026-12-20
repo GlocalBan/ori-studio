@@ -6,15 +6,18 @@ Tests ran on Windows with Node.js 24.22.3 and headless Chrome. Browser tests use
 
 | Run | Result | What it checks |
 | --- | --- | --- |
-| [Node TAP](unit-results.txt) | 90 passed, 0 skipped | Geometry, connected components, mirrored cuts, history, profiles, layers, rotation, collision, cloth, worker replay, guides, image tracing, export helpers, templates, server and offline asset manifest |
+| [Node TAP](unit-results.txt) | 95 passed, 0 skipped | Geometry, connected components, mirrored cuts, history, profiles, layers, rotation, collision, cloth, worker replay, guides, image tracing, export helpers, templates, server and offline asset manifest |
 | [Isolated browser](ui-results.json) | 15 passed | Local routes under `https://studio.test`, in-memory storage and a synthetic camera stream. Includes pending cuts, Escape during worker processing, undo, redo, lessons, import and export |
 | Native browser | Passed | Real server, IndexedDB reload, two saved products from a straight cut, library search, JSON, image planning and offline reload |
-| 3D and tools | 7 groups passed | Panel resizing, compact controls, mat switching, GLB header and file length, camera settings, PNG download, soft mode, angle editing, playback, reference plane, targeted cutting, pending tools, radial pattern, revision rollback, tracing, 8192 × 8192 PNG, A4 layout and offline reopening of a six-face model |
+| 3D and tools | 8 groups passed | Panel resizing, compact controls, mat switching, GLB header and file length, camera settings, PNG download, soft mode, angle editing, playback, reference plane, targeted cutting, freehand smoothing, zoom, editing contrast, pending tools, radial pattern, revision rollback, tracing, 8192 × 8192 PNG, A4 layout and offline reopening of a six-face model |
 
 Additional touch-emulation checks covered widths of 320, 390, 720, 768, 1024, 1280, 1440 and 1920 CSS pixels. Each opened the 3D example, changed display options, returned to 2D and measured a polygon without page-level horizontal overflow.
 
+The freehand check draws a noisy curve with 161 mouse samples, changes smoothing from 60% to 0% and back, then verifies the same path, constant minimum stroke width across zoom levels and a single confirmed cut. Separate Chrome checks simulated a pen with coalesced events and a 390 px touch screen. Releasing the pointer left the path pending and cancellation left the timeline unchanged.
+
 ### Geometry checks
 
+- Freehand tests cover jitter, repeated samples, endpoint preservation, an 8192-point stroke, round end caps, retracing, contours, crossings and an edge-to-edge cut. The fold preview reuses merged contours to avoid exposing triangulation edges.
 - A single 20 × 20 mm cut through four layers removes 1600 mm² from a 200 × 200 mm sheet. Cutting one selected face of a 90° fold removes 400 mm².
 - A 20 × 20 mm region projected onto a panel tilted at 60° cuts 800 mm² of original paper. A panel viewed edge-on is skipped. This also covers pre-existing 2D commands replayed after changing an earlier fold.
 - A regression exercises 30 holes through four layers and checks the recovered material area and outlines. The rigid rotation tests span −180° to 180°. Soft-paper tests cover pinned points, gravity, the floor and unmodified source coordinates.
@@ -53,7 +56,7 @@ For an additional stability run, set `ORI_SOAK_SECONDS` to `1800` before startin
 
 ## Remaining validation
 
-- Physical camera, permission changes and actual mobile devices.
+- Physical camera, pressure pens, permission changes and actual mobile devices.
 - Printer margins and the physical length of the 50 mm calibration mark. The browser suite checks the generated print layout.
 - Firefox, Safari, private browsing, storage quota exhaustion, cross-tab writes and installed PWA updates.
 - Mechanical feasibility of sample lessons, very short contact intervals, accurate material response and soft self-contact.

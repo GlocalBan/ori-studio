@@ -34,7 +34,9 @@ test('creases respect the cursor and ignore non-fold steps',()=>{
 
 test('fold preview draws the landing ghost and a curved flip arrow',()=>{
   const svg=operationOverlay({type:'fold',a:[100,0],b:[100,200],side:-1,kind:'valley'},initialState(DEFAULT_PAPER));
-  assert.match(svg,/stroke-dasharray="1\.6 1\.2"/);
+  assert.match(svg,/<clipPath/);
+  assert.match(svg,/<use href="#flap-.*transform="matrix/);
+  assert.match(svg,/stroke-dasharray="3.5 2"/);
   assert.match(svg,/Q/);
 });
 
@@ -69,6 +71,9 @@ test('flat artwork joins subdivision edges and keeps the inner contour of a cuto
   const sheet=applyOperation(initialState(),{type:'cut',polygon:[[60,60],[90,60],[90,90],[60,90]]});
   const art=exportSVG(sheet,false);
   assert.equal(sheet.pieces.length,4);
+  const fold=operationOverlay({type:'fold',a:[100,0],b:[100,200],side:1},sheet);
+  const flap=fold.match(/<g id="flap-.*?<\/g>/)[0];
+  assert.equal(flap.match(/M/g).length,2);
   assert.equal(art.match(/M/g).length,2);
   assert.match(art,/fill-rule="nonzero"/);
 });

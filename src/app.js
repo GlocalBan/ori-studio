@@ -2,7 +2,7 @@ import {guides} from './guides.js';
 import {outlineArt,png,printSheets} from './output.js';
 import {revisionEditor} from './revisions.js';
 import {cutControls} from './cuts.js';
-import {shapes,pointerPath,bezier,simplify} from './drawing.js';
+import {shapes,pointerPath,bezier,smoothStroke} from './drawing.js';
 import {workbench} from './workbench.js';
 import {signedAngle} from './space.js';
 import {compileData,timeline,snapTargets} from './cache.js';
@@ -13,7 +13,7 @@ import {cross,distance,pathData,bounds} from './geometry.js';
 import {saveLesson,saveProducts,listLessons,deleteLesson,saveDraft,getDraft} from './storage.js';
 import {templates,flower} from './templates.js';
 import {photoEditor} from './photo.js';
-import {playFold,stepDiagram,icon,hydrateIcons,thumbnail,renderSVG,renderOverlay,fitBox,operationOverlay,exportSVG,snapIndicator,dimensionBadge,creaseSegments} from './view.js';
+import {playFold,stepDiagram,icon,hydrateIcons,thumbnail,renderSVG,renderOverlay,fitBox,operationOverlay,inkOverlay,exportSVG,snapIndicator,dimensionBadge,creaseSegments} from './view.js';
 const $=id=>document.getElementById(id);
 const clone=value=>structuredClone(value);
 let lesson,states=[],savedId=null,dirty=false,revision=0,documentToken=0;
@@ -142,11 +142,11 @@ const cuts=cutControls({
   refresh:()=>isShapeTool()?previewShape():render(false)
 });
 revisionEditor({read:readProject,pause,error:report,id:newID,replace:replaceProject});
-let freePoints=[];
+let freePoints=[],strokePixel=1;
 function drawnPoints(){
   return tool==='bezier'&&draftPoints.length===4?bezier(draftPoints):draftPoints;
 }
-const hasPath=()=>!learning&&['line','freehand','bezier'].includes(tool)&&draftPoints.length>=2;
+const hasPath=()=>!learning&&!drag?.drawing&&['line','freehand','bezier'].includes(tool)&&draftPoints.length>=2;
 const hasPreview=()=>!learning&&(hasPath()||isShapeTool()&&shapePreview);
 function pendingOperation(){
   if(isShapeTool())return shapeOp(null);
@@ -347,7 +347,11 @@ function renderTimeline() {
     visibleSteps.observe(node);
   }
 }
-function editorScale() {const m=$('editor').getScreenCTM();return m&&Math.abs(m.a)>1e-6?1/Math.abs(m.a):.5;}
+function editorScale() {
+  // The pending viewBox can differ from the last painted one during zoom.
+  const svg=$('editor'),width=svg.clientWidth,height=svg.clientHeight;
+  return width&&height?Math.max(zoomBox.width/width,zoomBox.height/height):.5;
+}
 function draftOverlay() {
   const scale=editorScale();
   if(learning) return operationOverlay(lesson.operations[lesson.cursor],state(),{scale});
@@ -358,17 +362,25 @@ function draftOverlay() {
     overlay+=operationOverlay({type:'fold',a,b,side,angle:+$('new-angle').value,kind:$('fold-kind').value},board(),{draft:true,scale});
     if(draftPoints.length===1) overlay+=`<circle cx="${a[0]}" cy="${a[1]}" r="${4*scale}" fill="#33573f"/>`;
   }
-  if(isLineTool()&&draftPoints.length) {
+  if(['freehand','bezier'].includes(tool)&&draftPoints.length) {
+    const points=drawnPoints();
+    let lines;
+    try{lines=cuts.centerlines(points);}catch{lines=[points];}
+    overlay+=inkOverlay(lines,slitWidth(),scale,!!drag?.drawing);
+    if(tool==='bezier'&&draftPoints.length===4) {
+      overlay+=`<polyline points="${draftPoints.join(' ')}" fill="none" stroke="#304b65" stroke-dasharray="${4*scale}" stroke-width="${1.5*scale}"/>`;
+      overlay+=draftPoints.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="${5*scale}" fill="white" stroke="#064d58" stroke-width="${1.8*scale}"/>`).join('');
+    }
+  } else if(isLineTool()&&draftPoints.length) {
     const points=pointer&&hovering&&!drag?.vertexEdit&&!hasPath()?[...draftPoints,pointer]:drawnPoints();
     if(tool==='polyline'&&draftPoints.length>=3) {
       overlay+=operationOverlay({type:'region',polygon:draftPoints},state(),{scale});
       const [x,y]=draftPoints[0];
       overlay+=`<circle cx="${x}" cy="${y}" r="${7*scale}" fill="#fffefa" stroke="#ad5141" stroke-width="${1.5*scale}"/>`;
     }
-    if(['bezier','freehand'].includes(tool)||$('pattern').value!=='none') {
-      try{if(points.length>=2)overlay+=operationOverlay(cuts.path(points),state(),{scale});}catch{}
-      if(tool==='bezier')overlay+=`<polyline points="${draftPoints.join(' ')}" fill="none" stroke="#526b62" stroke-dasharray="${3*scale}" stroke-width="${scale}"/>`;
-      if(tool==='bezier'||tool==='polyline'||tool==='line')overlay+=draftPoints.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="${5*scale}" fill="white" stroke="#125947" stroke-width="${1.4*scale}"/>`).join('');
+    if($('pattern').value!=='none') {
+      try{if(points.length>=2)overlay+=inkOverlay(cuts.centerlines(points),slitWidth(),scale);}catch{}
+      overlay+=draftPoints.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="${5*scale}" fill="white" stroke="#125947" stroke-width="${1.4*scale}"/>`).join('');
     } else overlay+=operationOverlay({type:'slit',points,width:slitWidth()},state(),{scale});
   }
   if(isShapeTool()&&((drag&&!drag.pan)||shapePreview)) {
@@ -384,7 +396,7 @@ function draftOverlay() {
     overlay+=`<path d="M${a}L${b}" stroke="#456e86" stroke-width="${1.4*scale}"/><circle cx="${a[0]}" cy="${a[1]}" r="${3*scale}" fill="#456e86"/><circle cx="${b[0]}" cy="${b[1]}" r="${3*scale}" fill="#456e86"/>`;
     if(d>.05) overlay+=dimensionBadge((a[0]+b[0])/2,(a[1]+b[1])/2-14*scale,`${d.toFixed(1)} mm · ${screenAngle(a,b).toFixed(1)}°`,scale);
   }
-  if(hovering&&lastSnap&&tool!=='pan'&&!drag?.pan) overlay+=snapIndicator(lastSnap,scale);
+  if(hovering&&lastSnap&&tool!=='pan'&&tool!=='freehand'&&!drag?.pan) overlay+=snapIndicator(lastSnap,scale);
   return overlay;
 }
 function renderCanvases() {
@@ -393,7 +405,7 @@ function renderCanvases() {
   stopFold=null;
   $('grid-btn').setAttribute('aria-pressed',String($('grid-toggle').checked));
   $('snap-btn').setAttribute('aria-pressed',String($('snap-toggle').checked));
-  renderSVG($('editor'),board(),{folded:true,grid:$('grid-toggle').checked,gridSize:Number($('grid-size').value),margin:Math.max(0,Math.min(50,Number($('margin').value)||0)),mesh:$('mesh-toggle').checked,box:zoomBox,paperGuide:true,overlay:draftOverlay()});
+  renderSVG($('editor'),board(),{folded:true,drawing:$('drawing-view').getAttribute('aria-pressed')==='true',grid:$('grid-toggle').checked,gridSize:Number($('grid-size').value),margin:Math.max(0,Math.min(50,Number($('margin').value)||0)),mesh:$('mesh-toggle').checked,box:zoomBox,paperGuide:true,overlay:draftOverlay()});
   const key=[documentToken,revision,previewFolded,showCreases,learning,hasPreview(),tool,space.active].join();
   if(hasPreview())queueResult();else if(renderResult.key!==key)renderResult();
   renderResult.key=key;
@@ -450,7 +462,25 @@ function renderResult(preview) {
   }
 }
 function queueCanvasRender() {if(animationFrame===null)animationFrame=requestAnimationFrame(()=>{animationFrame=null;renderCanvases();});}
-function queueOverlayRender() {if(overlayFrame===null)overlayFrame=requestAnimationFrame(()=>{overlayFrame=null;if(lesson)renderOverlay($('editor'),draftOverlay());});}
+function queueOverlayRender() {
+  if(overlayFrame!==null)return;
+  overlayFrame=requestAnimationFrame(()=>{
+    overlayFrame=null;
+    if(!lesson)return;
+    if(drag?.inkDirty){
+      smoothFreehand();
+      drag.inkDirty=false;
+      $('pointer-label').textContent=`${pointer[0].toFixed(1)}, ${pointer[1].toFixed(1)} mm`;
+    }
+    renderOverlay($('editor'),draftOverlay());
+  });
+}
+$('drawing-view').onclick=()=>{
+  const button=$('drawing-view'),on=button.getAttribute('aria-pressed')!=='true';
+  button.setAttribute('aria-pressed',String(on));
+  $('editor-wrap').classList.toggle('drafting',on);
+  renderCanvases();
+};
 function updateHud(e) {
   const hud=$('cursor-hud');
   if(learning||!hovering||!pointer||tool==='pan'){hud.hidden=true;return;}
@@ -478,7 +508,7 @@ function updateHint() {
   let text=learning?'Vùng đánh dấu hiển thị bước tiếp theo. Bấm → hoặc nút bước sau để thực hiện.':{
     fold:draftPoints.length===2?'Chọn phía giấy cần lật; Esc để hủy.':draftPoints.length===1?'Chọn điểm thứ hai cho nếp gấp.':'Chọn 2 điểm cho nếp gấp, sau đó chọn phía cần lật.',
     line:'Kéo hai đầu để chỉnh đoạn, sau đó xác nhận cắt.',
-    freehand:'Giữ và vẽ tự do. Tùy chỉnh độ mượt trước khi cắt.',
+    freehand:hasPath()?'Chỉnh độ mượt, rồi chọn Cắt theo nét hoặc Khép vùng.':'Giữ và kéo để vẽ. Thả tay để xem trước.',
     bezier:'Kéo để vẽ. Dịch hai điểm điều khiển để uốn cong.',
     star:'Kéo để tạo sao. Điều chỉnh số đỉnh và độ lõm.',
     polygon:'Kéo để tạo đa giác. Đặt số đỉnh trong Tùy chỉnh.',
@@ -500,7 +530,7 @@ function updateHint() {
   $('path-confirm').hidden=!hasPath();
   $('line-size').hidden=tool!=='line';
   $('path-region').hidden=tool==='line'||drawnPoints().length<3;
-  $('smooth-settings').hidden=tool!=='freehand';
+  $('smooth-settings').hidden=learning||tool!=='freehand';
   $('precision').hidden=tool==='freehand';
   $('vertex-actions').hidden=tool!=='polyline';
   $('line-settings').hidden=learning||!isLineTool();
@@ -516,7 +546,7 @@ function updateHint() {
   $('path-actions').hidden=learning||tool!=='polyline';
   $('remove-point').disabled=!draftPoints.length;
   $('finish-path').disabled=draftPoints.length<2;
-  if(isLineTool()&&!learning) syncPointList();
+  if(isLineTool()&&tool!=='freehand'&&!learning) syncPointList();
 }
 function selectTool(value) {
   invalidateCut();if(learning) return;
@@ -631,10 +661,32 @@ $('delete-point').onclick=()=>{
   if(Number.isInteger(i)){draftPoints.splice(i,1);render(false);}
 };
 function smoothFreehand(){
-  let tolerance=+$('smooth').value;
-  do {draftPoints=simplify(freePoints,tolerance);tolerance*=1.4;}while(draftPoints.length>256);
+  draftPoints=smoothStroke(freePoints,Number($('smooth').value),strokePixel);
 }
-$('smooth').oninput=()=>{if(freePoints.length){smoothFreehand();render(false);}};
+function recordInk(event,finish=false) {
+  const inv=$('editor').getScreenCTM()?.inverse();
+  if(!inv)return;
+  const sample=e=>{
+    const x=inv.a*e.clientX+inv.c*e.clientY+inv.e;
+    const y=inv.b*e.clientX+inv.d*e.clientY+inv.f;
+    const p=[x,y].map(v=>Math.max(-LIMITS.coordinate,Math.min(LIMITS.coordinate,v)));
+    const gap=distance(p,freePoints.at(-1));
+    if(gap<1e-6||(!finish&&gap<drag.sampleStep))return;
+    // Preserve the latest samples when an unusually long stroke fills the buffer.
+    if(freePoints.length>=8192){
+      freePoints=freePoints.filter((_,i)=>i%2===0);
+      drag.sampleStep*=1.5;
+    }
+    freePoints.push(p);pointer=p;drag.inkDirty=true;
+  };
+  for(const e of event.getCoalescedEvents?.()||[])sample(e);
+  sample(event);
+}
+$('smooth').oninput=()=>{
+  $('smooth-value').textContent=$('smooth').value+'%';
+  if(tool!=='freehand'||!freePoints.length||!draftPoints.length)return;
+  smoothFreehand();updateHint();queueCanvasRender();
+};
 $('slit-width').required=true;
 $('slit-width').addEventListener('input',queueCanvasRender);
 $('cut-region').addEventListener('click',()=>cutRegion());
@@ -854,6 +906,15 @@ $('editor').addEventListener('pointerdown',e=>{
     lastSnap=null;
     return;
   }
+  if(tool==='freehand'){
+    ++resultSerial;clearTimeout(resultTimer);
+    lastSnap=null;angleLocked=false;pointer=raw;
+    strokePixel=editorScale();
+    drag={drawing:true,sampleStep:.35*strokePixel};
+    freePoints=[raw];draftPoints=[raw];
+    $('cursor-hud').hidden=true;
+    updateHint();renderCanvases();return;
+  }
   const p=pointerPosition(e);
   pointer=p;
   if(tool==='measure'&&ruler.mark(p))return;
@@ -869,8 +930,8 @@ $('editor').addEventListener('pointerdown',e=>{
     if(draftPoints.length>=LIMITS.vertices) return toast('Tối đa 64 điểm. Chọn cách cắt để hoàn tất.');
     if(!draftPoints.length||distance(draftPoints.at(-1),p)>=.1) draftPoints.push(p);
     render(false);
-  } else if(tool==='freehand'||tool==='bezier') {
-    drag={drawing:true,a:raw,b:raw};freePoints=[raw];draftPoints=[raw];updateHint();
+  } else if(tool==='bezier') {
+    drag={drawing:true,a:raw,b:raw};draftPoints=[raw];updateHint();
   } else if(tool==='line') {
     if(draftPoints.length>=2)draftPoints=[];
     if(!draftPoints.length) draftPoints.push(p);
@@ -901,12 +962,17 @@ $('editor').addEventListener('pointermove',e=>{
     queueCanvasRender();
     return;
   }
+  if(tool==='freehand'&&!learning){
+    if(drag?.drawing){recordInk(e);queueOverlayRender();}
+    else {
+      pointer=pointerPosition(e,{snap:false});
+      $('pointer-label').textContent=`${pointer[0].toFixed(1)}, ${pointer[1].toFixed(1)} mm`;
+    }
+    return;
+  }
   if(drag?.drawing) {
     pointer=pointerPosition(e,{snap:false});
-    if(tool==='bezier')draftPoints=pointerPath(tool,drag.a,pointer);
-    else if(distance(pointer,freePoints.at(-1))>.2*editorScale()&&freePoints.length<4096) {
-      freePoints.push(pointer);smoothFreehand();
-    }
+    draftPoints=pointerPath(tool,drag.a,pointer);
     queueOverlayRender();return;
   }
   if(drag?.handle) {
@@ -943,7 +1009,11 @@ $('editor').addEventListener('pointerup',e=>{
   }
   if(d.drawing){
     if(tool==='bezier')draftPoints=pointerPath(tool,d.a,pointerPosition(e,{snap:false}));
-    else smoothFreehand();
+    else {
+      recordInk(e,true);
+      smoothFreehand();
+      if(draftPoints.length<2)draftPoints=[];
+    }
     drag=null;pointer=null;render(false);return;
   }
   if(d.vertexEdit) {
@@ -982,7 +1052,7 @@ $('editor').addEventListener('pointerup',e=>{
   }
 });
 $('editor').addEventListener('pointercancel',()=>{
-  if((tool==='line'||drag?.drawing)&&!drag?.pan) draftPoints=[];
+  if((tool==='line'||drag?.drawing)&&!drag?.pan){draftPoints=[];freePoints=[];}
   if(drag?.handle) setBox(drag.box);
   if(drag?.vertexEdit) draftPoints[drag.index]=drag.original;
   drag=null;
@@ -1434,8 +1504,9 @@ window.addEventListener('keydown',e=>{
     expandEditor(false);
     return;
   }
-  if(e.key==='Escape'){invalidateCut();ruler.clear();shapePreview=false;draftPoints=[];drag=null;measurement=null;pause();render(false);return;}
+  if(e.key==='Escape'){invalidateCut();ruler.clear();freePoints=[];shapePreview=false;draftPoints=[];drag=null;measurement=null;pause();render(false);return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();$('save-btn').click();return;}
+  if(e.key==='Enter'&&drag?.drawing)return;
   if(e.key==='Enter'&&!learning&&isShapeTool()&&shapePreview&&
     (document.activeElement===$('editor')||document.activeElement===document.body||document.activeElement?.tagName==='INPUT'&&$('shape-settings').contains(document.activeElement))){e.preventDefault();applyShape();return;}
   if(typing)return;

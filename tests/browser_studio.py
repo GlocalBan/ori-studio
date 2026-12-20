@@ -1,6 +1,6 @@
 """Integration checks for the 2D/3D editor in a throwaway browser context."""
 from pathlib import Path
-import json,os,struct
+import json,math,os,random,struct
 from playwright.sync_api import sync_playwright
 
 url=os.environ.get('ORI_BASE_URL','http://127.0.0.1:5173')
@@ -118,6 +118,69 @@ with sync_playwright() as w:
         p.click('#mode-flat')
         new()
         p.click('#more-tools')
+        p.click('[data-tool=freehand]')
+        assert p.input_value('#smooth')=='60'
+        # These corners arrive in one event. Release exactly at the first point.
+        p.mouse.move(*pt(55,55))
+        p.mouse.down()
+        p.locator('#editor').evaluate("""(svg,points)=>{
+            const samples=points.map(([clientX,clientY])=>({clientX,clientY}))
+            const event=new PointerEvent('pointermove',{isPrimary:true,pointerId:1,buttons:1,...samples.at(-1)})
+            Object.defineProperty(event,'getCoalescedEvents',{value:()=>samples})
+            svg.dispatchEvent(event)
+        }""",[pt(145,55),pt(145,145),pt(55,145)])
+        p.mouse.up()
+        p.click('#path-region')
+        p.wait_for_selector('#region-dialog[open]')
+        assert 'Phần trong' in p.inner_text('#inside-preview')
+        p.keyboard.press('Escape')
+        p.click('#path-cancel')
+        assert p.input_value('#scrubber')=='0'
+        start,end=pt(0,0),pt(200,200)
+        rng=random.Random(8)
+        for i in range(161):
+            t=i/160
+            x=8+184*t
+            y=100-46*math.sin(t*math.pi*2.5)+rng.uniform(-1.5,1.5)
+            p.mouse.move(start[0]+x*(end[0]-start[0])/200,start[1]+y*(end[1]-start[1])/200)
+            if i==0:
+                p.mouse.down()
+            if i==80:
+                assert p.locator('#path-confirm').is_hidden()
+        p.mouse.up()
+        p.wait_for_selector('#result-title:text("Xem trước")')
+        assert p.input_value('#scrubber')=='0'
+        ink=p.locator('#editor [data-ink] path')
+        assert ink.count()==2
+        smoothed=ink.last.get_attribute('d')
+        shot('freehand')
+        def ink_width():
+            return ink.last.evaluate("el=>el.getScreenCTM().a*Number(el.getAttribute('stroke-width'))")
+        assert abs(ink_width()-2.6)<.02
+        p.click('[data-zoom=out]')
+        assert abs(ink_width()-2.6)<.02
+        p.click('[data-zoom=fit]')
+        assert ink.last.get_attribute('d')==smoothed
+        p.locator('#smooth').fill('0')
+        p.wait_for_function("d=>document.querySelector('#editor [data-ink] path').getAttribute('d')!==d",arg=smoothed)
+        assert p.inner_text('#smooth-value')=='0%'
+        p.locator('#smooth').fill('60')
+        p.wait_for_function("d=>document.querySelector('#editor [data-ink] path').getAttribute('d')===d",arg=smoothed)
+        sheet=p.locator('#editor g[filter]>path').first
+        product=p.locator('#preview g[filter]>path').first
+        color=product.get_attribute('fill')
+        assert sheet.get_attribute('fill')=='#fffef9'
+        p.click('#drawing-view')
+        assert sheet.get_attribute('fill')==color
+        p.click('#drawing-view')
+        assert product.get_attribute('fill')==color and ink.last.get_attribute('d')==smoothed
+        p.click('#path-apply')
+        p.wait_for_selector('.timeline-step:nth-child(2)')
+        cut=json.loads(download('#export-btn'))['operations'][0]
+        assert cut['type']=='profile' and len(cut['regions'])==1
+        assert ink.count()==0
+        print('PASS freehand smoothing, contrast, preview and confirmed cut')
+        new()
         for name in ['star','arc','polygon','ring','bezier','freehand','line']:
             p.click('[data-tool='+name+']')
             drag([55,60],[115,135])

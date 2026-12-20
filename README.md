@@ -4,7 +4,7 @@
 
 ![Nếp đèn lồng với sáu mặt và thanh điều chỉnh góc gấp](docs/screenshots/lantern.png)
 
-[Bàn 2D](docs/screenshots/desktop.png) · [Điện thoại](docs/screenshots/mobile.png) · [Nhân bản quanh tâm](docs/screenshots/radial.png) · [Bài từ ảnh](docs/screenshots/silhouette.png)
+[Bàn 2D](docs/screenshots/desktop.png) · [Vẽ tự do](docs/screenshots/freehand.png) · [Xem trước nếp gấp](docs/screenshots/fold-preview.png) · [Điện thoại](docs/screenshots/mobile.png) · [Nhân bản quanh tâm](docs/screenshots/radial.png) · [Bài từ ảnh](docs/screenshots/silhouette.png)
 
 ## Chạy
 
@@ -24,6 +24,8 @@ Dừng server bằng Ctrl+C. Server mặc định chỉ bind loopback, không pu
 
 ## Chỉnh góc nhìn
 
+- **Tương phản** trên **Bàn gấp & cắt** mặc định bật. Mặt trước sáng, mặt sau xanh nhạt. Bấm nút hình tròn cạnh nút lưới để xem màu giấy thật. Khung **Thành phẩm** và bản xuất luôn giữ màu giấy đã chọn.
+- Khi chọn phía cần gấp, màu xanh ngọc đánh dấu phần sắp lật, đường viền xanh dương chỉ nơi phần giấy sẽ đáp xuống. Mũi tên cho biết chiều gấp.
 - Kéo thanh chia giữa hai khung để nới rộng bên cần xem. Nhấp đúp để chia đều. Khi thanh chia có tiêu điểm, dùng ← và → để chỉnh hoặc Enter để đặt lại.
 - Bấm biểu tượng lưới cạnh **Công cụ** để thu gọn danh sách. Bấm mũi tên ở cuối hàng phát để ẩn hoặc hiện dải bước.
 - Dùng nút hình tròn sáng tối cạnh **Thành phẩm** để đổi nền. Khi phóng to, khung xem giữ màu nền đã chọn.
@@ -49,6 +51,13 @@ Góc chiếu 3D cần WebGL2. Chế độ tự động điều chỉnh độ ph�
 | **M** · Đo | Đo chiều dài, góc hoặc diện tích vùng. Dùng lưới, đường dẫn và điểm bám để căn chỉnh. Giữ Alt để ngừng bám tạm thời. |
 
 Với vùng kín, chọn xóa phần trong, xóa phần ngoài hoặc lưu thành hai bài riêng. Khi một đường cắt làm giấy rời thành nhiều mảnh, kể cả cắt thẳng, bạn có thể giữ một phần, giữ tất cả hoặc tách mảnh đã chọn khỏi các mảnh còn lại. Hai sản phẩm được lưu cùng lúc vào thư viện. Bấm Esc để hủy bản xem trước.
+
+### Vẽ tự do
+
+1. Vào **Công cụ nâng cao → Tự do**, giữ và kéo để vẽ. Thả tay để xem trước.
+2. Kéo **Độ mượt** trong phần tùy chỉnh. Mức mặc định là 60%. Kéo về 0% để bám sát nét tay hoặc tăng lên để giảm rung. Có thể chỉnh lại nhiều lần trước khi cắt. Trên điện thoại, bấm **Tùy chỉnh** để mở thanh trượt.
+3. Đặt **Độ rộng khe (mm)** để chọn bề rộng vết cắt. Nét đỏ hiển thị rộng tối thiểu 2,6 px để dễ nhìn khi thu nhỏ. Bản cắt vẫn dùng số đo theo mm.
+4. Chọn **Cắt theo nét** để cắt dọc đường vẽ, **Khép vùng** để chọn phần giữ lại hoặc **Hủy** để vẽ lại.
 
 ## Bài học và xuất file
 

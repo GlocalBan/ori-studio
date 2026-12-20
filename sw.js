@@ -1,4 +1,4 @@
-const CACHE='ori-static-v16';
+const CACHE='ori-static-v17';
 const ASSETS=['./','./index.html','./styles.css','./icon.svg','./manifest.webmanifest','./src/app.js','./src/space.js','./src/drawing.js','./src/cuts.js','./src/revisions.js','./src/photo.js','./src/output.js','./src/guides.js','./src/boundaries.js','./src/trace.js','./src/scene.js','./src/contact.js','./src/workbench.js','./src/cloth.js','./src/profiles.js','./src/vendor-kernel.js','./src/vendor-render.js','./src/cache.js','./src/tasks.js','./src/worker.js','./src/handles.js','./src/geometry.js','./src/engine.js','./src/planner.js','./src/storage.js','./src/templates.js','./src/view.js'];
 const URLS=new Set(ASSETS.map(path=>new URL(path,self.location.href).href));
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)));});
