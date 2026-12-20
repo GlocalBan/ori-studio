@@ -5,7 +5,7 @@ import {applyMatrix,bounds,pathData} from './geometry.js';
 import {signedAngle} from './space.js';
 import {listLessons,saveLesson} from './storage.js';
 const $=id=>document.getElementById(id);
-const kinds={refold:'Chỉnh nếp',fold:'Gấp nếp',unfold:'Mở giấy',region:'Vùng kín',slit:'Đường cắt',cut:'Khoét hình',profile:'Đường bao'};
+const kinds={paint:'Tô màu',repair:'Vá giấy',refold:'Chỉnh nếp',fold:'Gấp nếp',unfold:'Mở giấy',region:'Vùng kín',slit:'Đường cắt',cut:'Khoét hình',profile:'Đường bao'};
 export function revisionEditor(api) {
   const dialog=$('history-dialog'),list=$('rev-list'),fields=$('rev-fields'),message=$('rev-message');
   let restored=false,draft,selected,baseline,version,drag,stamp,request=0,compared,localOps=[],latest;
@@ -80,8 +80,13 @@ export function revisionEditor(api) {
     } else if(op.type==='refold') {
       number('Góc đích (°)',op.angle,v=>op.angle=v,-180,180);
     } else if(op.type!=='unfold') {
-      if(op.type==='slit')number('Khe (mm)',op.width,v=>op.width=v,.1,10);
-      const pts=op.points||op.polygon||op.regions.flat(2);
+      if(op.type==='paint'&&!op.erase){
+        const color=document.createElement('input');color.type='color';color.value=op.color;color.ariaLabel='Đổi màu';
+        color.onchange=()=>{op.color=color.value;validate();};grid.append(color);
+        number('Độ đậm (%)',op.opacity*100,v=>op.opacity=v/100,1,100);
+      }
+      if(op.type==='slit')number('Khe (mm)',op.width,v=>op.width=v,.1,50);
+      const pts=op.points||op.polygon||[...op.regions.flat(2),...(op.sketch?.flat()||[])];
       const initial=structuredClone(pts),b=bounds([pts]);
       const params={x:b.x+b.width/2,y:b.y+b.height/2,scale:100,angle:0};
       function shift(k,v) {
@@ -115,7 +120,7 @@ export function revisionEditor(api) {
     const {lesson,states,learning,revision}=api.read();
     if(learning)return api.error(new Error('Thoát chế độ học để sửa lịch sử.'));
     restored=false;stamp=revision;baseline=states.at(-1);compared=baseline;
-    draft=structuredClone(lesson);draft.schemaVersion=2;
+    draft=structuredClone(lesson);draft.schemaVersion=Math.max(2,draft.schemaVersion);
     selected=Math.max(0,draft.cursor-1);
     $('rev-title').value=lesson.title.slice(0,100)+' · Phiên bản mới';
     $('rev-restore').disabled=true;
@@ -133,7 +138,7 @@ export function revisionEditor(api) {
   };
   $('rev-restore').onclick=()=>{
     if(!version)return;
-    restored=true;draft=structuredClone(version.lesson);draft.schemaVersion=2;selected=Math.max(0,draft.cursor-1);
+    restored=true;draft=structuredClone(version.lesson);draft.schemaVersion=Math.max(2,draft.schemaVersion);selected=Math.max(0,draft.cursor-1);
     compared=baseline;$('rev-compare').value='';$('rev-restore').disabled=true;refresh();
   };
   $('rev-fork').onclick=async()=>{
@@ -151,7 +156,7 @@ export function revisionEditor(api) {
   };
   $('rev-revert').onclick=()=>{
     const current=api.read().lesson;
-    restored=false;draft=structuredClone(current);draft.schemaVersion=2;selected=Math.max(0,current.cursor-1);refresh();
+    restored=false;draft=structuredClone(current);draft.schemaVersion=Math.max(2,draft.schemaVersion);selected=Math.max(0,current.cursor-1);refresh();
   };
   dialog.onclose=()=>{++request;draft=null;compared=baseline=latest=version=null;localOps=[];};
 }

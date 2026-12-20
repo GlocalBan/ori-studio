@@ -15,21 +15,23 @@ export function workbench(api) {
   const hidden=new Set(),locked=new Set(),included=new Set();
   let mode='orbit',current,choices=[],joint=null,turning=false,picking=false,rotation,angleTimer,creating=null;
   function settings() {
-    return {hidden,selected,warning,affected,quality:value('quality'),bg:value('scene-bg'),ortho:checked('orthographic'),axes:checked('show-axes'),
+    const masked=checked('solo')&&selected?new Set(ids.filter(id=>id!==selected)):hidden;
+    return {hidden:masked,xray:checked('xray'),selected,warning,affected,quality:value('quality'),bg:value('scene-bg'),ortho:checked('orthographic'),axes:checked('show-axes'),
       gap:+value('layer-gap'),pick:value('pick-mode'),mode:creating?'orbit':mode,joint:joint?.uid};
   }
   function update(){
     if(enabled&&model)scene.options(settings());
+    $('solo').disabled=!selected;
     $('metrics').hidden=!checked('show-metrics');
   }
   function hint(text='') {
     $('space-hint').classList.toggle('danger',!!alert);
     $('space-hint').textContent=[alert,text].filter(Boolean).join(' · ')||
-      (checked('soft-mode')?'Kéo để uốn · Shift + bấm để ghim':creating?'Nếp mới · Chỉnh góc hoặc đổi phía rồi áp dụng':mode==='joint'?'Kéo trên mặt để tạo nếp · Kéo nút tròn để đổi góc':mode==='draw'?'Kéo trên mặt giấy để vẽ · Esc để hủy':mode==='select'?'Bấm chọn mặt · Nhấp đúp để nhìn thẳng':'Kéo để xoay · Cuộn để thu phóng · Home để căn lại');
+      (checked('soft-mode')?'Kéo để uốn · Shift + bấm để ghim':creating?'Nếp mới · Chỉnh góc hoặc đổi phía rồi áp dụng':mode==='joint'?'Kéo trên mặt để tạo nếp · Kéo nút tròn để đổi góc':mode==='draw'?'Kéo trên mặt giấy để vẽ · Esc để hủy':mode==='select'?'Chọn mặt · Shift để chọn thêm · Nhấp đúp để nhìn thẳng':'Kéo để xoay · Cuộn để thu phóng · Home để căn lại');
   }
-  function stats({fps,p95,triangles,faces,mb,frames}) {
+  function stats({fps,p95,triangles,faces,mb,frames,gpu}) {
     $('metrics').dataset.frames=frames;
-    $('metrics').textContent=`${fps} FPS · P95 ${p95} ms · ${triangles} tam giác · ${faces} mặt · ${lastTime} ms tính${mb?' · '+mb+' MB JS':''}`;
+    $('metrics').textContent=`${fps} FPS${gpu?` · GPU ${gpu} ms`:''} · P95 ${p95} ms · ${triangles} tam giác · ${faces} mặt · ${lastTime} ms tính${mb?' · '+mb+' MB JS':''}`;
   }
   function fields() {
     params.forEach(k=>$('mat-'+k).value=options[k]);
@@ -47,7 +49,13 @@ export function workbench(api) {
   });
   $('paper-type').onchange=()=>{options=material(value('paper-type'));fields();refresh();};
   $('material-save').onclick=()=>api.material({...options});
-  function choose(id,text='') {
+  function choose(id,text='',multi=false) {
+    if(id&&multi&&!api.pending()){
+      if(value('layer-mode')!=='checked'){included.clear();if(plane)included.add(plane);}
+      $('layer-mode').value='checked';
+      if(included.has(id))included.delete(id);else included.add(id);
+      buildLayers();update();api.redraw();hint('Đã đánh dấu '+included.size+' mặt · Shift để chọn thêm');return;
+    }
     if(plane!==id&&api.pending())return hint('Hãy hoàn tất hoặc hủy nét vẽ trước khi đổi mặt.');
     if(turning)cancelTurn();
     selected=plane=id;projectionCache=null;
@@ -258,7 +266,7 @@ export function workbench(api) {
       documentId=doc;model=null;
       plane=selected='';projectionCache=null;
       hidden.clear();locked.clear();included.clear();$('layer-mode').value='all';
-      $('soft-mode').checked=false;options=lesson.material?{...lesson.material}:material('origami');fields();
+      $('xray').checked=$('solo').checked=$('soft-mode').checked=false;options=lesson.material?{...lesson.material}:material('origami');fields();
     }
     const names=[...new Set(state.pieces.map(faceId))];
     if((plane&&!names.includes(plane))||(!plane&&projectionCache?.source!==state)){
@@ -309,7 +317,7 @@ export function workbench(api) {
   $('expand-space').onclick=()=>document.body.classList.toggle('space-wide');
   $('glb').onclick=async()=>{try{api.download(await scene.glb(),'glb');}catch(e){api.error(e);}};
   $('photo').onclick=async()=>api.download(await scene.capture(),'png');
-  for(const id of ['show-axes','show-metrics','scene-bg','quality','orthographic','layer-gap','pick-mode'])$(id).oninput=update;
+  for(const id of ['xray','solo','show-axes','show-metrics','scene-bg','quality','orthographic','layer-gap','pick-mode'])$(id).oninput=update;
   for(const id of ['soft-mode','soft-grid'])$(id).onchange=()=>{
     if(turning||picking)cancelTurn();
     refresh(false);
@@ -354,7 +362,7 @@ export function workbench(api) {
       if(turning||picking)cancelTurn();
       if(enabled)setMode(cut?'draw':'orbit');
     },
-    ink(lines){if(enabled)scene.ink(lines,plane);},
+    ink(lines,mask,color){if(enabled)scene.ink(lines,plane||ids.at(-1),mask,color);},
     get active(){return enabled;},
     preview(snapshot,loss) {
       if(!enabled||!scene||turning||checked('soft-mode'))return;

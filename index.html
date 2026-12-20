@@ -41,7 +41,8 @@
       <button class="button" id="print-btn" data-icon="print" aria-label="In bài học" title="In bài học hoặc lưu PDF"><span>In bài</span></button>
       <button class="button" id="import-btn" data-icon="upload" aria-label="Nhập JSON"><span>Nhập JSON</span></button>
       <button class="button" id="export-btn" data-icon="download" aria-label="Xuất JSON"><span>Xuất JSON</span></button>
-      <button id="help-btn" class="button" data-icon="help" aria-label="Hướng dẫn và phím tắt" title="Hướng dẫn (?)">Hướng dẫn <kbd>?</kbd></button>
+      <label class="field">Giao diện<select id="theme"><option value="light">Sáng</option><option value="night">Tối</option><option value="contrast">Tương phản cao</option></select></label>
+      <button id="help-btn"  class="button" data-icon="help" aria-label="Hướng dẫn và phím tắt" title="Hướng dẫn (?)">Hướng dẫn <kbd>?</kbd></button>
   </div>
 </header>
 <main>
@@ -52,7 +53,8 @@
 
         <button data-tool="fold" class="tool active" aria-pressed="true"><span data-icon="fold"></span>Gấp nếp <kbd>F</kbd></button>
 
-        <button data-tool="line" class="tool" aria-pressed="false"><span data-icon="line"></span>Cắt thẳng <kbd>L</kbd></button>
+        <button data-tool="fill" class="tool" aria-pressed="false"><span data-icon="bucket"></span>Làm đầy <kbd>G</kbd></button>
+        <button data-tool="line"  class="tool" aria-pressed="false"><span data-icon="line"></span>Cắt thẳng <kbd>L</kbd></button>
         <button data-tool="polyline" class="tool" aria-pressed="false"><span data-icon="polyline"></span>Cắt nối đoạn <kbd>P</kbd></button>
         <button data-tool="rect" class="tool" aria-pressed="false"><span data-icon="square"></span>Cắt chữ nhật <kbd>R</kbd></button>
         <button data-tool="triangle" class="tool" aria-pressed="false"><span data-icon="triangle"></span>Cắt tam giác <kbd>T</kbd></button>
@@ -77,6 +79,46 @@
         <button id="mobile-preview" data-icon="eye" aria-pressed="false">Thành phẩm</button>
       </div>
       <div id="tool-settings">
+      <section id="ink-panel" class="tool-section" hidden>
+        <div class="ink-title"><h3>Làm đầy</h3><button id="ink-undo" title="Hoàn tác nét" aria-label="Hoàn tác nét">↶</button><button id="ink-redo" title="Làm lại nét" aria-label="Làm lại nét">↷</button></div>
+        <div id="ink-tools" role="group" aria-label="Bản vẽ">
+          <button data-ink="line" aria-pressed="true">Đoạn</button><button data-ink="pen">Tự do</button><button data-ink="curve">Bézier</button>
+          <button data-ink="box">Hộp</button><button data-ink="oval">Elip</button><button data-ink="edit">Chọn</button>
+          <button data-ink="bucket">Tô vùng</button><button data-ink="bold">Dày nét</button><button data-ink="delete">Tẩy nét</button>
+        </div>
+        <output id="ink-info" aria-live="polite"></output>
+        <label class="field">Thao tác<select id="ink-action">
+          <option value="paint">Tô màu</option><option value="erase">Tẩy màu</option><option value="cut">Cắt đặc · xóa trong</option><option value="inside">Giữ trong · xóa ngoài</option><option value="split">Tách 2 sản phẩm</option><option value="repair">Vá giấy</option>
+        </select></label>
+        <div id="ink-paint">
+          <div class="ink-colors"><input id="ink-color" type="color" value="#147d75" aria-label="Màu tô"><button aria-label="Xanh ngọc" data-pigment="#147d75"></button><button aria-label="Lam" data-pigment="#2858b7"></button><button aria-label="Tím" data-pigment="#8549ac"></button><button aria-label="Hồng" data-pigment="#cc3b68"></button><button aria-label="Cam" data-pigment="#ed6e32"></button><button aria-label="Vàng" data-pigment="#edb524"></button></div>
+          <label class="field">Mặt giấy<select id="ink-side"><option value="visible">Đang nhìn</option><option value="front">Mặt trước</option><option value="back">Mặt sau</option><option value="both">Cả hai mặt</option></select></label>
+          <label class="field">Độ đậm <output id="ink-percent">100%</output><input type="range" id="ink-opacity" min="1" max="100" value="100"></label>
+        </div>
+        <div id="ink-widths" hidden>
+          <div class="dual-fields"><label class="field">Rộng (mm)<input type="number" id="ink-width" min=".1" max="50" step=".1" value="3"></label><label class="field">Bước (mm)<input type="number" min=".2" max="500" step=".1" value="8" id="ink-pitch"></label></div>
+          <label class="field">Kiểu nét<select id="ink-style"><option value="solid">Liền</option><option value="dash">Đứt đoạn</option><option value="wave">Lượn sóng</option><option value="saw">Răng cưa</option><option value="parallel">Song song</option></select></label>
+          <label class="field">Đầu nét<select id="ink-cap"><option value="round">Tròn</option><option value="square">Vuông</option><option value="flat">Phẳng</option></select></label>
+          <label class="switch-label"><input type="checkbox" id="ink-pressure" checked>Theo lực bút</label>
+        </div>
+        <div class="quick-actions"><button id="ink-apply" class="accent" disabled>Áp dụng</button><button id="ink-clear">Xóa nháp</button></div>
+        <label class="field">Gợi ý nối khe (mm)<input type="number" id="ink-gap" min="0" max="5" step=".1" value=".5"></label>
+        <div class="quick-actions"><button id="ink-close">Nối khe</button><button id="ink-load">Nét từ bước</button></div>
+        <details id="ink-objects">
+          <summary>Lớp nét <span id="object-count"></span></summary>
+          <div id="object-list"></div>
+        </details>
+        <details id="ink-ops">
+          <summary>Chỉnh sửa vector</summary>
+          <div class="quick-actions"><button id="ink-lock">Khóa chọn</button><button id="ink-unlock">Mở khóa hết</button></div>
+          <div class="quick-actions"><button data-change="all">Chọn hết</button><button data-change="copy">Nhân đôi</button><button data-change="join">Nối nét</button><button data-change="split">Chia đôi</button><button data-change="smooth">Làm mượt</button><button data-change="remove">Xóa chọn</button></div>
+          <div class="dual-fields"><label class="field">Góc (°)<input type="number" id="ink-angle" value="15" step=".1"></label><label class="field">Tỉ lệ (%)<input type="number" id="ink-scale" min="1" max="1000" value="100"></label></div>
+          <button class="button secondary full" data-change="transform">Xoay và thu phóng</button>
+          <div class="quick-actions"><button data-bool="union">Hợp</button><button data-bool="difference">Trừ</button><button data-bool="intersection">Giao</button><button data-bool="xor">Loại trừ</button></div>
+          <label class="field">Số bản theo đường<input id="ink-copies" type="number" min="2" max="64" value="6"></label>
+          <button class="button secondary full" data-change="repeat">Lặp theo nét cuối</button>
+        </details>
+      </section>
       <div class="tool-section" id="smooth-settings" hidden>
         <label for="smooth">Độ mượt <output for="smooth" id="smooth-value">60%</output></label>
         <input id="smooth" type="range" min="0" max="100" step="1" value="60">
@@ -103,7 +145,7 @@
         <small>Ẩn để quan sát. Khóa để loại khỏi vùng cắt.</small>
       </details>
       <section class="tool-section" id="line-settings" hidden>
-        <label class="field">Độ rộng khe (mm)<input id="slit-width" type="number" min="0.1" max="10" step="0.1" value="0.6"></label>
+        <label class="field">Độ rộng khe (mm)<input id="slit-width" type="number" min="0.1" max="50" step="0.1" value="0.6"></label>
         <div id="line-size" hidden>
           <div class="dual-fields">
             <label class="field">Dài (mm)<input id="line-length" type="number" min=".1" max="5000" value="50" step="any"></label>
@@ -151,12 +193,21 @@
         <details>
           <summary>Nhập đường gấp (mm)</summary>
           <div class="coordinate-grid"><label>x1<input id="ax" type="number" value="100" min="-5000" max="5000"></label><label>y1<input id="ay" type="number" value="0" min="-5000" max="5000"></label><label>x2<input id="bx" type="number" value="100" min="-5000" max="5000"></label><label>y2<input id="by" type="number" value="200" min="-5000" max="5000"></label></div>
-          <button id="numeric-fold" class="button secondary full">Chọn phía gấp trên giấy</button>
+          <div class="dual-fields"><label class="field">Cách (mm)<input id="fold-offset" type="number" value="10" step=".1"></label>
+          <label class="field">Dựng nếp<select id="fold-construct"><option value="exact">Qua hai điểm</option><option value="parallel">Song song</option><option value="normal">Vuông góc</option><option value="bisect">Điểm A lên B</option></select></label></div>
+          <button id="numeric-fold"  class="button secondary full">Chọn phía gấp trên giấy</button>
         </details>
       </section>
+      <details id="pleat-settings" class="tool-section preferences">
+        <summary>Gấp quạt và đối xứng</summary>
+        <label class="field">Hướng nếp<select id="pleat-direction"><option value="x">Dọc</option><option value="y">Ngang</option></select></label>
+        <div class="dual-fields"><label class="field">Số dải<input id="pleat-count" type="number" min="2" max="24" value="6"></label><label class="field">Góc (°)<input id="pleat-angle" type="number" min="1" max="180" value="90"></label></div>
+        <div class="quick-actions"><button id="pleat">Gấp quạt</button><button id="mirror-fold">Hai mép</button></div>
+        <p class="muted">Tạo từng nếp thành một bước. Hai mép dùng hai đường ở ¼ và ¾ khổ giấy.</p>
+      </details>
       <details class="tool-section preferences" id="grid-settings">
         <summary data-icon="grid">Căn chỉnh &amp; đo</summary>
-        <label class="switch-label"><input type="checkbox" id="grid-toggle" checked>Lưới &amp; thước mm <kbd>G</kbd></label>
+        <label class="switch-label"><input type="checkbox" id="grid-toggle" checked>Lưới &amp; thước mm <kbd>⇧ G</kbd></label>
         <label class="switch-label"><input type="checkbox" id="snap-toggle" checked>Bám lưới, đỉnh &amp; tâm</label>
         <label class="switch-label"><input type="checkbox" id="angle-toggle">Khóa góc 15°</label>
         <div class="dual-fields">
@@ -190,7 +241,7 @@
             <span id="paper-label">200 × 200 mm</span>
             <div class="view-actions">
               <button id="drawing-view" data-icon="contrast" aria-pressed="true" title="Bật hoặc tắt chế độ tương phản trên bàn giấy" aria-label="Tương phản trên bàn giấy"><span>Tương phản</span></button>
-              <button id="grid-btn" aria-label="Lưới và thước" aria-pressed="true" title="Lưới và thước (G)" data-icon="grid"></button>
+              <button id="grid-btn" aria-label="Lưới và thước" aria-pressed="true" title="Lưới và thước (Shift + G)" data-icon="grid"></button>
               <button id="snap-btn" aria-label="Bám điểm" aria-pressed="true" title="Bám điểm" data-icon="magnet"></button>
               <button id="expand-editor" aria-label="Mở rộng bàn giấy" aria-pressed="false" title="Mở rộng bàn giấy" data-icon="expand"></button>
             </div>
@@ -216,11 +267,17 @@
               <input type="range" id="spread-gap" min="4" max="32" value="15" aria-label="Khoảng cách hiển thị giữa các lớp">
               <label><input type="checkbox" id="map-folds" checked> <i class="valley"></i> Thung lũng <i class="mountain"></i> Núi</label>
               <label><input type="checkbox" id="map-cuts" checked> <i class="waste"></i> Giấy bị cắt bỏ</label>
-              <label><input type="checkbox" id="map-side" checked> Phân biệt hai mặt giấy</label>
+              <label><input type="checkbox" id="map-paint" checked> Màu đã tô</label>
+              <label><input type="checkbox" id="map-guides" checked> Đường dẫn và đo</label>
+              <label><input type="checkbox" id="map-side"  checked> Phân biệt hai mặt giấy</label>
             </div>
             <div id="stack-info" hidden></div>
-            <svg id="fold-motion" aria-hidden="true"></svg>
-            <div id="region-tools" class="floating-bar" hidden role="group" aria-label="Cắt nối đoạn">
+            <output id="cut-summary" hidden></output>
+            <svg id="fold-motion"  aria-hidden="true"></svg>
+            <div class="floating-bar" id="ink-bar" hidden>
+              <button id="ink-draw">Vẽ nét</button><button id="ink-pick">Tô vùng</button><button id="ink-go" class="accent">Áp dụng</button>
+            </div>
+            <div id="region-tools"  class="floating-bar" hidden role="group" aria-label="Cắt nối đoạn">
               <span id="region-count" aria-live="polite"></span>
               <button id="remove-inside">Xóa phần trong</button>
               <button id="remove-outside">Xóa phần ngoài</button>
@@ -340,9 +397,11 @@
     <label class="field">Chất lượng<select id="quality"><option value="auto">Tự động</option><option value="eco">Tiết kiệm</option><option value="balanced">Cân bằng</option><option value="high">Cao</option><option value="ultra">Ultra</option></select></label>
     <label class="field">Phông nền<select id="scene-bg"><option value="light">Sáng</option><option value="desk">Bàn gỗ</option><option value="dark">Tối</option><option value="clear">Trong suốt</option></select></label>
     <label class="field">Tách lớp (mm)<input type="range" id="layer-gap" min="0" max="40" step=".2" value="0"></label>
-    <label class="field">Loại giấy<select id="paper-type"><option value="origami">Origami</option><option value="thin">Giấy mỏng</option><option value="office">Văn phòng</option><option value="card">Bìa cứng</option></select></label>
+    <label class="field">Loại giấy<select id="paper-type"><option value="origami">Origami</option><option value="thin">Giấy mỏng</option><option value="office">Văn phòng</option><option value="card">Bìa cứng</option><option value="art">Mỹ thuật</option><option value="gloss">Giấy bóng</option><option value="vellum">Bán trong suốt</option></select></label>
   </div>
-  <label class="switch-label"><input type="checkbox" id="orthographic">Chiếu trực giao</label>
+  <label class="switch-label"><input type="checkbox" id="xray">Nhìn xuyên lớp</label>
+  <label class="switch-label"><input type="checkbox" id="solo">Chỉ hiện mặt đang chọn</label>
+  <label class="switch-label"><input type="checkbox" id="orthographic" >Chiếu trực giao</label>
   <label class="switch-label"><input type="checkbox" id="show-axes">Trục XYZ</label>
   <label class="switch-label"><input type="checkbox" id="show-metrics">Hiệu năng và bộ nhớ</label>
   <details class="preferences tool-section"><summary>Thông số vật liệu</summary>
@@ -365,7 +424,12 @@
   <label class="switch-label"><input type="checkbox" id="png-white">Nền trắng cho PNG</label>
   <label class="switch-label"><input type="checkbox" id="export-outline">Chỉ lấy đường biên cắt</label>
   <label class="switch-label"><input type="checkbox" id="export-creases">Kèm nếp gấp khi xuất bản trải phẳng (SVG và PNG)</label>
-  <button class="button secondary full" id="print-template" data-icon="print">In bản cắt 1:1 trên A4</button>
+  <div class="quick-actions">
+    <button id="layers-svg">SVG phân lớp</button><button id="dxf-export">DXF · mm</button>
+    <button id="sequence-export">Chuỗi SVG · ZIP</button>
+  </div>
+  <label class="field">Khổ in và lưu PDF<select id="paper-format"><option>A4</option><option>A3</option></select></label>
+  <button class="button secondary full" id="print-template"  data-icon="print">In bản cắt 1:1 trên A4</button>
   <p class="muted">Chọn tỉ lệ 100%, tắt đầu và chân trang. Kiểm tra ô vuông 50 mm sau khi in.</p>
   <div class="dialog-footer"><button data-close="output-dialog" class="button primary">Xong</button></div>
 </dialog>
@@ -392,7 +456,14 @@
     <h2 id="library-title">Thư viện bài học</h2>
     <button class="icon-button" data-close="library-dialog" aria-label="Đóng">×</button>
   </div>
-  <input id="library-search" type="search" placeholder="Tìm bài đã lưu hoặc mẫu có sẵn" aria-label="Tìm trong thư viện">
+  <div id="library-tools">
+    <select id="library-filter" aria-label="Nhóm dự án"><option value="all">Tất cả dự án</option><option value="star">Yêu thích</option><option value="draft">Bản nháp</option><option value="trash">Thùng rác</option></select>
+    <select id="library-folder" aria-label="Chọn thư mục"><option value="">Mọi thư mục</option></select>
+    <button class="button secondary" id="backup">Sao lưu .ori</button><button class="button secondary" id="restore">Nhập .ori</button>
+    <input type="file" id="ori-file" accept=".ori" hidden>
+  </div>
+  <p id="library-status" role="status" class="muted"></p>
+  <input id="library-search"  type="search" placeholder="Tìm bài đã lưu hoặc mẫu có sẵn" aria-label="Tìm trong thư viện">
   <p id="no-matches" class="muted" hidden>Không tìm thấy bài phù hợp.</p>
   <section><h3>Bài của bạn</h3><div id="saved-list" class="lesson-grid"></div></section>
   <section><h3>Mẫu có sẵn</h3><div id="template-list" class="lesson-grid"></div></section>
@@ -434,6 +505,8 @@
 </dialog>
 <dialog id="help-dialog"><div class="dialog-header"><h2>Cách dùng ORI Studio</h2><button class="icon-button" data-close="help-dialog" aria-label="Đóng">×</button></div><div class="help-content">
   <h3>Không gian làm việc</h3><p>Kéo vạch giữa hai khung để đổi độ rộng hoặc nhấp đúp để chia đều. Thu gọn các bước bằng nút mũi tên cạnh Chế độ học. Đổi nền thành phẩm bằng nút hình tròn sáng tối. Dùng nút ⋯ cạnh Lưu bài để in, nhập và xuất JSON.</p>
+  <h3>Làm đầy và tô màu</h3><p>Nhấn G. Kéo nhiều đoạn hoặc vẽ tự do. Chọn Tô vùng rồi bấm vào khoảng kín. Giữ Shift để thêm vùng. Dùng Dày nét cho đường hở. Chọn màu, cắt đặc, giữ phần trong, tách hoặc vá rồi bấm Áp dụng. Bấm Esc để bỏ phần chọn. Shift + G bật lưới.</p>
+  <p>Trong Chọn, kéo khung hoặc giữ Alt để khoanh vùng, giữ Shift để thêm nét. Kéo đỉnh để sửa, kéo nét để di chuyển. Các nút ↶ và ↷ dùng cho bản nháp. Dùng Nét từ bước để sử dụng lại đường vẽ. Trên giấy gấp, vá phần đã cắt sau nếp gần nhất hoặc mở hết để vá theo bản gốc.</p>
   <h3>Gấp giấy</h3><p>Chọn Gấp nếp, bấm 2 điểm, rồi bấm vào phía muốn lật. Bóng mờ nét đứt cho biết mép giấy sẽ nằm ở đâu sau khi lật. Hoặc dùng Gấp dọc / Gấp ngang. Nhập góc từ −180° đến 180°. Bật 3D để quan sát giấy khi gấp dở.</p>
   <h3>Mở từng nếp</h3><p>Mở ngang chọn nếp dọc mới nhất. Mở dọc chọn nếp ngang mới nhất. Đổi nếp trong danh sách, chỉnh góc rồi bấm Áp dụng. Mỗi lần mở thêm một bước và giữ các vết cắt. Dùng Nếp gấp để chọn cả nếp chéo.</p>
   <h3>Kiểm tra lớp</h3><p>Rê lên giấy rồi bấm nút số lớp để xem từng mặt và Tách lớp tạm thời. Nét xanh đứt chỉ nếp thung lũng, nét tím gạch chấm chỉ nếp núi. Vạch chéo đỏ cho biết phần giấy sắp mất.</p>

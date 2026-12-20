@@ -56,13 +56,74 @@ function paperFinish(material,paper,lines) {
       `);
   };
 }
-function makeMesh(group,paper,settings,map) {
+function paintMaps(state){
+  if(!state.paint?.length)return null;
+  const {width,height}=state.paper,maps={};
+  for(const side of ['front','back']){
+    const canvas=document.createElement('canvas'),scale=2048/Math.max(width,height);
+    canvas.width=Math.ceil(width*scale);canvas.height=Math.ceil(height*scale);
+    const ctx=canvas.getContext('2d');
+    ctx.scale(canvas.width/width,canvas.height/height);
+    ctx.fillStyle=state.paper[side];ctx.fillRect(0,0,width,height);
+    for(const patch of state.paint){
+      if(patch.side!==side)continue;
+      ctx.fillStyle=patch.color;ctx.globalAlpha=patch.opacity;
+      for(const rings of patch.regions){
+        ctx.beginPath();
+        for(const ring of rings){ctx.moveTo(...ring[0]);for(const v of ring.slice(1))ctx.lineTo(...v);ctx.closePath();}
+        ctx.fill('evenodd');
+      }
+    }
+    const texture=new T.CanvasTexture(canvas);
+    texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
+    maps[side]=texture;
+  }
+  return maps;
+}
+// A median-split tree in sheet space survives camera and hinge changes.
+// Rigid panels only need a 2D point query after the ray hits their local plane.
+export function paperIndex(geometry){
+  const pos=geometry.attributes.position;
+  if(pos.count<192)return;
+  const faces=[];
+  for(let i=0;i<pos.count;i+=3){
+    const x=[pos.getX(i),pos.getX(i+1),pos.getX(i+2)],y=[pos.getY(i),pos.getY(i+1),pos.getY(i+2)];
+    faces.push({i,x:Math.min(...x),y:Math.min(...y),u:Math.max(...x),v:Math.max(...y)});
+  }
+  function build(items){
+    const box={x:Infinity,y:Infinity,u:-Infinity,v:-Infinity};
+    for(const f of items){
+      box.x=Math.min(box.x,f.x);box.y=Math.min(box.y,f.y);
+      box.u=Math.max(box.u,f.u);box.v=Math.max(box.v,f.v);
+    }
+    if(items.length<=8)return {...box,items};
+    const mid=items.length>>1;
+    items.sort(box.u-box.x>box.v-box.y?(a,b)=>a.x+a.u-b.x-b.u:(a,b)=>a.y+a.v-b.y-b.v);
+    return {...box,a:build(items.slice(0,mid)),b:build(items.slice(mid))};
+  }
+  const root=build(faces),local=new T.Ray(),inv=new T.Matrix4(),p=new T.Vector3();
+  const plane=new T.Plane(new T.Vector3(0,0,1));
+  return function(ray,hits){
+    local.copy(ray.ray).applyMatrix4(inv.copy(this.matrixWorld).invert());
+    if(!local.intersectPlane(plane,p))return;
+    const visit=node=>{
+      if(p.x<node.x-1e-6||p.x>node.u+1e-6||p.y<node.y-1e-6||p.y>node.v+1e-6)return;
+      if(node.items){
+        for(const {i} of node.items){
+          geometry.setDrawRange(i,3);T.Mesh.prototype.raycast.call(this,ray,hits);
+        }
+      }else{visit(node.a);visit(node.b);}
+    };
+    try{visit(root);}finally{geometry.setDrawRange(0,Infinity);}
+  };
+}
+function makeMesh(group,paper,settings,map,maps) {
   const paths=faceContours(group.parts);
   const vertices=[],uv=[],walls=[],lines=[],half=settings.thickness/2;
   const put=(arr,p,h)=>arr.push(p[0],-p[1],h);
   for(const poly of paths) {
     for(const tri of triangles(poly))for(const p of tri.reverse()){
-      put(vertices,p,0);uv.push(p[0]/48,p[1]/48);
+      put(vertices,p,0);if(maps)uv.push(p[0]/paper.width,1-p[1]/paper.height);else uv.push(p[0]/48,p[1]/48);
     }
     for(const ring of poly)for(let i=0;i<ring.length;i++){
       const a=ring[(i+ring.length-1)%ring.length],b=ring[i];
@@ -78,12 +139,14 @@ function makeMesh(group,paper,settings,map) {
   };
   const surface=geometry(vertices),linesAtFold=Array.from({length:4},()=>new T.Vector4(0,0,0,0));
   surface.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  const pick=paperIndex(surface);
   for(const front of [true,false]) {
-    const m=new T.MeshStandardMaterial({color:front?paper.front:paper.back,side:front?T.FrontSide:T.BackSide,
-      roughness:settings.roughness,map,bumpMap:map,bumpScale:.025});
+    const m=new T.MeshStandardMaterial({color:maps?0xffffff:front?paper.front:paper.back,side:front?T.FrontSide:T.BackSide,
+      roughness:settings.roughness,map:maps?.[front?'front':'back']||map,bumpMap:map,bumpScale:.025});
     paperFinish(m,paper,linesAtFold);
     const mesh=new T.Mesh(surface,m);
     mesh.castShadow=mesh.receiveShadow=true;mesh.position.z=front?half:-half;
+    if(pick)mesh.raycast=pick;
     mesh.userData.face=group.id;body.add(mesh);
   }
   body.add(new T.Mesh(geometry(walls),new T.MeshStandardMaterial({color:paper.back,side:T.DoubleSide,roughness:.9})));
@@ -91,7 +154,7 @@ function makeMesh(group,paper,settings,map) {
   body.matrixAutoUpdate=false;
   return {body,piece:group.first,frame:pose(group.first),paths,linesAtFold};
 }
-function softSurface(groups,settings,paper,table,detail) {
+function softSurface(groups,settings,paper,table,detail,maps) {
   const points=[],keys=new Map(),indices=[],coords=[];
   function vertex(p,xy) {
     const key=xy.map(n=>n.toFixed(5)).join('/');
@@ -113,7 +176,11 @@ function softSurface(groups,settings,paper,table,detail) {
   const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute(sim.x,3));
   geometry.setIndex(indices.flat());geometry.computeVertexNormals();
-  const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({color:paper.front,roughness:settings.roughness,side:T.DoubleSide}));
+  if(maps)geometry.setAttribute('uv',new T.Float32BufferAttribute(coords.flatMap(([x,y])=>[x/paper.width,1-y/paper.height]),2));
+  const clothMat=side=>new T.MeshStandardMaterial({color:maps?0xffffff:paper[side],map:maps?.[side]||null,
+    roughness:settings.roughness,side:side==='front'?T.FrontSide:T.BackSide,opacity:settings.opacity??1,transparent:!!settings.opacity});
+  geometry.addGroup(0,indices.length*3,0);geometry.addGroup(0,indices.length*3,1);
+  const mesh=new T.Mesh(geometry,[clothMat('front'),clothMat('back')]);
   mesh.castShadow=mesh.receiveShadow=true;mesh.frustumCulled=false;
   const corners=[0,0];
   for(let i=1;i<points.length;i++){
@@ -130,6 +197,7 @@ export function createScene(host,events) {
   canvas.setAttribute('aria-label','Mô hình giấy 3D');canvas.tabIndex=0;
   host.prepend(canvas);
   const overlay=sceneOverlay(host.querySelector('#scene-ink'),canvas);
+  let maps,xray=false;
   let mode='orbit',activeJoint='',hover='',panKey=false,inkPlane='',hitMeshes=[],ridges=[];
   const folds=new T.Group();
   const scene=new T.Scene(),model=new T.Group(),marks=new T.Group(),clashes=new T.Group(),map=fibre();
@@ -244,7 +312,12 @@ export function createScene(host,events) {
       body.visible=!hidden.has(body.name);
       if(body.visible)hitMeshes.push(body.children[0],body.children[1]);
       const tint=warning.includes(body.name)?0x851210:affected.includes(body.name)?0x663500:selected===body.name?0x12453f:hover===body.name?0x232730:0;
-      for(const mesh of body.children.slice(0,2))mesh.material.emissive.setHex(tint);
+      for(const mesh of body.children.slice(0,2)){
+        const m=mesh.material;
+        m.emissive.setHex(tint);
+        m.opacity=xray?(body.name===selected ? .8 : .31):(settings.opacity??1);
+        m.transparent=m.opacity<1;m.depthWrite=!m.transparent;
+      }
     }
     for(const {ridge,entry} of ridges){
       ridge.visible=entry.body.visible&&!gap;
@@ -332,19 +405,21 @@ export function createScene(host,events) {
     schedule();
   }
   function stopSoft() {
-    if(soft){scene.remove(soft.mesh);soft.mesh.geometry.dispose();soft.mesh.material.dispose();soft=null;}
+    if(soft){scene.remove(soft.mesh);soft.mesh.geometry.dispose();for(const material of soft.mesh.material)material.dispose();soft=null;}
     model.visible=folds.visible=true;accum=0;
   }
   function set(snapshot,options,reset=true) {
     animation++;stopSoft();dispose(marks);dispose(clashes);dispose(model);
     state=snapshot;settings=options;warning=[];
-    entries=faceGroups(snapshot.pieces).map(g=>makeMesh(g,state.paper,settings,map));
+    if(maps)for(const t of Object.values(maps))t.dispose();
+    maps=paintMaps(state);
+    entries=faceGroups(snapshot.pieces).map(g=>makeMesh(g,state.paper,settings,map,maps));
     for(const e of entries)model.add(e.body);
     overlay.waste([]);hover='';roundedEdges();layout();frameModel(reset);
   }
   function folding(before,op,reset=false) {
     const assembly=hinge(before,op);
-    set({paper:before.paper,pieces:assembly.panels},settings,reset);
+    set({...before,pieces:assembly.panels},settings,reset);
     return degrees=>{
       for(const e of entries)if(e.piece.moving)e.frame=turn(pose(e.piece),assembly.origin,assembly.axis,degrees*assembly.side*Math.PI/180);
       layout();interact('edit');
@@ -380,6 +455,8 @@ export function createScene(host,events) {
     }
     requestAnimationFrame(tick);
   }
+  const gl=renderer.getContext(),timer=gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  let query=null,gpu=0,queryTime=0;
   function draw(now) {
     raf=0;if(!active)return;
     const dt=previous?now-previous:0;previous=now;
@@ -393,7 +470,14 @@ export function createScene(host,events) {
     if(controls.update())schedule();
     contact.visible=floor.visible&&!soft&&!gap&&!interacting;
     if(staleShadow&&contact.visible)contactShadow();
+    if(query&&gl.getQueryParameter(query,gl.QUERY_RESULT_AVAILABLE)){
+      if(!gl.getParameter(timer.GPU_DISJOINT_EXT))gpu=(gl.getQueryParameter(query,gl.QUERY_RESULT)/1e6).toFixed(2);
+      gl.deleteQuery(query);query=null;
+    }
+    const measure=timer&&!query&&now-queryTime>250&&!document.getElementById('metrics').hidden;
+    if(measure){query=gl.createQuery();queryTime=now;gl.beginQuery(timer.TIME_ELAPSED_EXT,query);}
     renderer.render(scene,camera);
+    if(measure)gl.endQuery(timer.TIME_ELAPSED_EXT);
     overlay.paint(camera,entries,state,soft?'soft':mode,selected,hover,activeJoint,events.angle());
     if(dt>0&&dt<200)samples.push(dt);
     if(samples.length>100)samples.shift();
@@ -404,7 +488,7 @@ export function createScene(host,events) {
         if(next!==auto){auto=next;resize();}
       }
       const mem=performance.memory?.usedJSHeapSize;
-      events.stats({frames:renderer.info.render.frame,fps:Math.round(1000/avg)||0,p95:Math.round([...samples].sort((a,b)=>a-b)[Math.floor(samples.length*.95)]||0),
+      events.stats({gpu,frames:renderer.info.render.frame,fps:Math.round(1000/avg)||0,p95:Math.round([...samples].sort((a,b)=>a-b)[Math.floor(samples.length*.95)]||0),
         triangles:renderer.info.render.triangles,faces:entries.length,mb:mem?Math.round(mem/1048576):0});
       displayed=now;
     }
@@ -448,7 +532,7 @@ export function createScene(host,events) {
     }
     const samples=(e.getCoalescedEvents?.()||[]).map(read).filter(Boolean);
     drag.pen.last=point;
-    events.draw(type,e,point,samples,scale);
+    events.draw(type,e,point,samples,scale,drag.side);
   }
   function capture(e){
     controls.enabled=false;
@@ -501,7 +585,7 @@ export function createScene(host,events) {
       if(!pen){events.error(new Error('Hãy xoay mặt giấy về phía bạn để vẽ.'));down=null;return;}
       capture(e);canvas.focus({preventScroll:true});
       if(!events.pending())events.pick(id);
-      drag={pen};drawInput('down',e);return;
+      drag={pen,side:h?.object.material.side===T.BackSide?'back':'front'};drawInput('down',e);return;
     }
     if(!h)return;
     if(soft||mode==='select'){
@@ -522,6 +606,11 @@ export function createScene(host,events) {
     if(!drag){
       if(!e.buttons&&!soft){
         const id=hit(e)?.object.userData.face||'';
+        if(mode==='draw'&&events.pending()){
+          const entry=entries.find(v=>v.body.name===inkPlane);
+          const pen=entry&&drawingPlane(entry,e);
+          if(pen)events.draw('hover',e,pen.last,[],pen.scale);
+        }
         if(id!==hover){hover=id;layout();}
         if(mode==='joint')canvas.style.cursor=overlay.pick(e)?'ns-resize':'grab';
       }
@@ -568,12 +657,12 @@ export function createScene(host,events) {
         dot.position.copy(pt);marks.add(dot);
       }
     }
-    events.pick(id,text);schedule();
+    events.pick(id,text,e.shiftKey);schedule();
   });
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();events.lost();});
   return {
     set,view,animate,folding,restore,rotateJoint,
-    ink(lines,id){inkPlane=id;overlay.ink(lines,id);schedule();},
+    ink(lines,id,mask,color){inkPlane=id;overlay.ink(lines,id,mask,color);schedule();},
     waste(rings){overlay.waste(rings);schedule();},
     contacts(tris){
       dispose(clashes);
@@ -586,7 +675,7 @@ export function createScene(host,events) {
     },
     show(on){active=on;if(on){resize();schedule();}else{animation++;stopSoft();}},
     options(o) {
-      mode=o.mode;activeJoint=o.joint;
+      mode=o.mode;activeJoint=o.joint;xray=o.xray;
       canvas.style.cursor=mode==='draw'?'crosshair':mode==='select'?'pointer':'grab';
       if(hidden.size!==o.hidden.size||[...hidden].some(id=>!o.hidden.has(id))||gap!==o.gap)staleShadow=true;
       hidden=new Set(o.hidden);selected=o.selected;warning=o.warning;affected=o.affected;gap=o.gap;
@@ -599,7 +688,7 @@ export function createScene(host,events) {
     soften(on,detail) {
       stopSoft();animation++;
       if(on) {
-        soft=softSurface(faceGroups(state.pieces),settings,state.paper,floor.position.z-size*.26,detail);
+        soft=softSurface(faceGroups(state.pieces),settings,state.paper,floor.position.z-size*.26,detail,maps);
         floor.position.z-=size*.26;
         model.visible=folds.visible=false;scene.add(soft.mesh);
       } else frameModel(false);
@@ -613,7 +702,7 @@ export function createScene(host,events) {
         group.matrix.copy(matrix(entry.frame,new T.Vector3()));
         group.remove(group.children.at(-1));
         for(const mesh of group.children) {
-          mesh.material=mesh.material.clone();mesh.material.map=null;mesh.material.bumpMap=null;mesh.material.emissive.set(0);
+          mesh.material=mesh.material.clone();if(mesh.material.map===map)mesh.material.map=null;mesh.material.bumpMap=null;mesh.material.emissive.set(0);mesh.material.opacity=settings.opacity??1;mesh.material.transparent=mesh.material.opacity<1;
         }
         product.add(group);
       }
@@ -621,19 +710,19 @@ export function createScene(host,events) {
       return new Blob([await new T.GLTFExporter().parseAsync(product,{binary:true})],{type:'model/gltf-binary'});
     },
     capture() {
-      const saved={selected,hover,warning,affected,gap,axes:axes.visible};
+      const saved={selected,hover,warning,affected,gap,xray,axes:axes.visible};
       try {
-        selected=hover='';warning=[];affected=[];gap=0;
+        selected=hover='';warning=[];affected=[];gap=0;xray=false;
         axes.visible=marks.visible=clashes.visible=false;
         layout();renderer.render(scene,camera);
         // toBlob snapshots the drawing buffer before returning to the editor.
         return new Promise(resolve=>canvas.toBlob(resolve));
       } finally {
-        ({selected,hover,warning,affected,gap}=saved);
+        ({selected,hover,warning,affected,gap,xray}=saved);
         axes.visible=saved.axes;marks.visible=clashes.visible=true;
         layout();
       }
     },
-    dispose(){active=false;stopSoft();observer.disconnect();clearTimeout(idle);controls.dispose();dispose(scene);map.dispose();shadowMap.dispose();renderer.dispose();canvas.remove();}
+    dispose(){active=false;stopSoft();observer.disconnect();clearTimeout(idle);controls.dispose();dispose(scene);if(query)gl.deleteQuery(query);if(maps)for(const t of Object.values(maps))t.dispose();map.dispose();shadowMap.dispose();renderer.dispose();canvas.remove();}
   };
 }

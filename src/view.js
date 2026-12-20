@@ -1,9 +1,13 @@
+import {faceContours} from './profiles.js';
+import {boolean as poly} from './vendor-kernel.js';
+import {transform} from './paint.js';
 import {boundaries} from './boundaries.js';
 import {facePlane,projection,point3,sub,normal,dot,faceId,pose} from './space.js';
 import {pathData,rect,clipHalfPlane,ccw,cross,applyMatrix,inverse,reflection,distance} from './geometry.js';
 import {worldPolygon,worldBounds} from './engine.js';
 export const escapeHTML = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ICONS={
+  bucket:'M3 12 12 3l9 9-9 9z M6 2l8 8 M3 12h18 M20 16q-4 6 0 6t0-6',
   more:'M5 12a1 1 0 1 0-2 0 1 1 0 1 0 2 0 M13 12a1 1 0 1 0-2 0 1 1 0 1 0 2 0 M21 12a1 1 0 1 0-2 0 1 1 0 1 0 2 0',
   flat:'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M4 10h16M10 10v10',
   panel:'M3 4h18v16H3z M3 10h18M9 4v6M15 4v6M9 10v10M15 10v10M3 15h18',
@@ -85,15 +89,27 @@ function paperFaces(state,folded,mesh=false) {
     if(mesh||!groups.length||groups.at(-1).id!==id)groups.push({id,front,pieces:[]});
     groups.at(-1).pieces.push(piece);
   }
-  const faces=groups.map(g=>({id:g.id,front:g.front,d:surfacePath(g.pieces,folded)}));
+  const faces=groups.map(g=>{
+    let paint='';
+    if(state.paint?.length){
+      const material=faceContours(g.pieces);
+      for(const patch of state.paint){
+        if(patch.side!==(g.front?'front':'back'))continue;
+        const hit=poly.intersection(patch.regions,material);
+        const regions=folded?transform(hit,g.pieces[0].matrix):hit;
+        for(const rings of regions)paint+=`<path data-paint="${patch.side}" d="${rings.map(pathData).join('')}" fill-rule="evenodd" fill="${patch.color}" fill-opacity="${patch.opacity}"/>`;
+      }
+    }
+    return {id:g.id,front:g.front,d:surfacePath(g.pieces,folded),paint};
+  });
   cache.set(key,faces);
   return faces;
 }
-function paths(state,folded,mesh=false,drawing=false,hidden,sides=true) {
+function paths(state,folded,mesh=false,drawing=false,hidden,sides=true,showPaint=true) {
   const stroke=mesh?' stroke="#745f50" stroke-width=".22"':drawing?' stroke="#34485e" stroke-width="1.55" stroke-linejoin="round" vector-effect="non-scaling-stroke"':'';
-  return paperFaces(state,folded,mesh).filter(g=>!hidden?.has(g.id)).map(({front,d})=>{
+  return paperFaces(state,folded,mesh).filter(g=>!hidden?.has(g.id)).map(({front,d,paint})=>{
     const fill=drawing?(front||!sides?'#fffdf5':'#d0e5fc'):(front?state.paper.front:state.paper.back);
-    return `<path d="${d}" fill="${fill}" fill-rule="nonzero"${stroke}/>`;
+    return `<path d="${d}" fill="${fill}" fill-rule="nonzero"${stroke}/>`+(showPaint?paint:'');
   }).join('');
 }
 
@@ -188,8 +204,8 @@ export function renderSVG(svg,state,options={}) {
   const {folded=true,grid=false,gridSize=10,margin=0,mesh=false,box=fitBox(state,folded),overlay='',paperGuide=false,creases=[],drawing=false,texture=true}=options;
   const id=svg.artId||= 'g'+(++uid),w=state.paper.width,h=state.paper.height;
   const space=svg.clientWidth+'x'+svg.clientHeight;
-  const {hidden,spread,sides}=options;
-  const key=[hidden?[...hidden].join():'',spread,sides,folded,mesh,drawing,texture,margin,paperGuide,creases.length,state.paper.front,state.paper.back].join('/');
+  const {hidden,spread,sides,showPaint=true}=options;
+  const key=[hidden?[...hidden].join():'',spread,sides,showPaint,folded,mesh,drawing,texture,margin,paperGuide,creases.length,state.paper.front,state.paper.back].join('/');
   const same=svg.lastSheet===state&&svg.lastKey===key&&svg.querySelector?.('[data-guides]');
   const cameraKey=[box.x,box.y,box.width,box.height,grid,gridSize,space].join('/');
   if(same&&cameraKey===svg.cameraKey){renderOverlay(svg,overlay);return;}
@@ -239,7 +255,7 @@ export function renderSVG(svg,state,options={}) {
     return;
   }
   const inner=spread?'':marginPath(state,margin);
-  const paper=spread?'':paths(state,folded,mesh,drawing,hidden,sides);
+  const paper=spread?'':paths(state,folded,mesh,drawing,hidden,sides,showPaint);
   let creaseLayer='';
   // Use one continuous light gradient across the entire sheet to avoid
   // seams along the convex decomposition of cuts.
@@ -296,11 +312,19 @@ export function playFold(svg,before,after,op,reverse=false) {
     const flipped=piece.matrix[0]*piece.matrix[3]-piece.matrix[1]*piece.matrix[2]<0;
     const top=flipped?before.paper.back:before.paper.front;
     const bottom=flipped?before.paper.front:before.paper.back;
-    const face=(poly,fill)=>`<path d="${pathData(poly)}" fill="${fill}" stroke="${fill}" stroke-width=".05"/>`;
+    const face=(shape,fill,isBack=flipped)=>{
+      let out=`<path d="${pathData(shape)}" fill="${fill}" stroke="${fill}" stroke-width=".05"/>`;
+      for(const patch of before.paint||[]){
+        if(patch.side!==(isBack?'back':'front'))continue;
+        const hit=poly.intersection(transform(patch.regions,piece.matrix),[shape]);
+        for(const rings of hit)out+=`<path d="${rings.map(pathData).join('')}" fill-rule="evenodd" fill="${patch.color}" fill-opacity="${patch.opacity}"/>`;
+      }
+      return out;
+    };
     const fixed=clipHalfPlane(world,op.a,op.b,-op.side);
     const flap=clipHalfPlane(world,op.a,op.b,op.side);
     if(fixed.length) still.push(face(fixed,top));
-    if(flap.length) moving.push([face(flap,top),face(flap,bottom)]);
+    if(flap.length) moving.push([face(flap,top),face(flap,bottom,!flipped)]);
   }
   const layer=`<g data-flap><g>${moving.map(pair=>pair[0]).join('')}</g><g>${moving.reverse().map(pair=>pair[1]).join('')}</g></g>`;
   const stationary=still.join('');
@@ -337,7 +361,7 @@ export function stepDiagram(before,op) {
 export function thumbnail(state,folded=true) {
   if(folded&&state.pieces.some(p=>p.pose)) {
     const screen=([x,y,z])=>[x*.91-y*.41,x*.24+y*.53-z*.81];
-    state={paper:state.paper,pieces:state.pieces.map(piece=>{
+    state={...state,pieces:state.pieces.map(piece=>{
       const [u,v,o]=pose(piece);
       return {...piece,matrix:[...screen(u),...screen(v),...screen(o)]};
     })};
@@ -375,6 +399,7 @@ export function inkOverlay(lines,width,pixel,active=false) {
 }
 export function operationOverlay(op,state,{draft=false,scale=.5}={}) {
   if(!op||op.disabled) return '';
+  if(['paint','repair'].includes(op.type))return op.regions.map(rings=>`<path d="${rings.map(pathData).join('')}" fill-rule="evenodd" fill="${op.color||'#00a384'}" fill-opacity=".45" stroke="#006d61" stroke-width="${1.6*scale}"/>`).join('');
   if(op.type==='profile')return op.regions.map(rings=>`<path d="${rings.map(pathData).join('')}" fill-rule="evenodd" fill="#c92353" fill-opacity=".2" stroke="#911b40" stroke-width="${1.5*scale}" stroke-dasharray="${5*scale} ${3*scale}"/>`).join('');
   if(op.type==='slit') return `<polyline points="${op.points.join(' ')}" fill="none" stroke="white" stroke-width="${Math.max(op.width??.6,2.6*scale)+3*scale}" stroke-linecap="square" stroke-linejoin="round"/>`+
     `<polyline points="${op.points.join(' ')}" fill="none" stroke="#991e40" stroke-width="${Math.max(op.width??.6,2.6*scale)}" stroke-linecap="square" stroke-linejoin="round"/>`+

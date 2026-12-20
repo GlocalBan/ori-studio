@@ -1,3 +1,4 @@
+import {regionsOf,ribbon,combine,narrowBridge} from './vector.js';
 import {faceGroups,faceContours} from './profiles.js';
 import {boolean as poly} from './vendor-kernel.js';
 import {processImage} from './trace.js';
@@ -8,6 +9,8 @@ import {planSilhouette} from './planner.js';
 
 export function runTask(type,data) {
   switch(type) {
+    case 'cells':return regionsOf(data.lines,data.gap);
+    case 'ribbon':return combine(data.lines.map((l,i)=>ribbon(l,{...data.settings,pressure:data.pressures[i]})));
     case 'contact':return data.op?sweep(data.state,data.op):collisions(data.state);
     case 'compile': return compileData(data);
     case 'image': return processImage(data);
@@ -25,7 +28,8 @@ export function runTask(type,data) {
         const removed=after?poly.difference(outline,faceContours(after)):outline;
         for(const rings of removed)loss.push({id,rings});
       }
-      return {snapshot,parts,loss};
+      const bridge=loss.length?narrowBridge(faceContours(snapshot.pieces)):null;
+      return {snapshot,parts,loss,bridge};
     }
     default: throw new Error('Tác vụ không hỗ trợ.');
   }

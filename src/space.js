@@ -28,7 +28,7 @@ export function projection(piece,[u,v,o]) {
 export function projected(state,plane) {
   if(!plane&&!state.pieces.some(p=>p.pose))return state;
   const basis=facePlane(state,plane);
-  return {paper:state.paper,pieces:state.pieces.map(p=>({...p,matrix:projection(p,basis)}))
+  return {...state,pieces:state.pieces.map(p=>({...p,matrix:projection(p,basis)}))
     .filter(({matrix:m})=>Math.abs(m[0]*m[3]-m[1]*m[2])>EPS)};
 }
 export function turn(frame,origin,axis,radians) {

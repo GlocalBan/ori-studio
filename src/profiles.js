@@ -43,7 +43,7 @@ export function faceGroups(pieces) {
   return [...groups.values()];
 }
 // Compare depth at each point, so crossing, tilted panels can occlude one another.
-function visibleRegion(face,layers) {
+export function visibleRegion(face,layers) {
   let surface=face.shape;
   for(const other of layers) {
     if(other===face||!surface.length)continue;

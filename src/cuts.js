@@ -82,7 +82,7 @@ export function cutControls(api) {
     // Returning the pen exactly to the start closes the ring only once.
     if(keep&&curved)points=cleanPolygon(points);
     if(keep&&points.length<=64)regionCutters(points);
-    if(!info.advanced&&points.length<=64&&['line','polyline'].includes(current))
+    if(!info.advanced&&width<=10&&points.length<=64&&['line','polyline'].includes(current))
       return keep?{type:'region',polygon:points,keep,note:''}:{type:'slit',points,width,note:''};
     if(keep&&area(points)<.00001)throw new Error('Vùng kín quá nhỏ.');
     const draw=curved?roundStroke:stroke;

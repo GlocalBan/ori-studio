@@ -43,8 +43,33 @@ export const lantern={
       note:'Lật phần giấy bên phải theo nếp thứ '+(i+1)+'.'
     }))],cursor:6
 };
+// A continuous illustration crosses eight panels. All coordinates are in
+// the original sheet frame, so every layer can be reopened and edited.
+function landscape(){
+  const paint=(color,contours,note)=>({type:'paint',color,side:'both',opacity:1,
+    regions:contours.map(r=>[r]),sketch:contours.map(r=>[...r,r[0]]),note});
+  const sun=ellipse(135,22,199,86,64);
+  const hills=(y,wave,phase)=>[[0,160],...Array.from({length:57},(_,i)=>[i*5,y+wave*Math.sin(i*.18+phase)+3*Math.cos(i*.39+phase)]),[280,160]];
+  const birds=[[45,41],[77,35],[63,57],[229,45]].map(([x,y])=>
+    [[x-8,y-3],[x-2,y-2],[x,y],[x+4,y-3],[x+11,y-4],[x+4,y-1],[x,y+3],[x-3,y]]);
+  const edges=Array.from({length:8},(_,i)=>35*i+17.5);
+  const holes=edges.flatMap(x=>[12,148].map(y=>[[[x-8,y],[x,y-4],[x+8,y],[x,y+4]]]));
+  const operations=[
+    paint('#ffc661',[rect(0,55,280,160)],'Tô dải trời vàng trên cả hai mặt.'),
+    paint('#ff6035',[sun],'Tô hình tròn làm mặt trời.'),
+    paint('#dc6749',[hills(83,12,.4)],'Tạo lớp đồi xa.'),
+    paint('#447985',[hills(96,9,-1.5)],'Tô phần đồi giữa màu lam.'),
+    paint('#155765',[hills(113,10,1.9)],'Thêm lớp đồi gần.'),
+    paint('#103046',[hills(130,8,-.8),...birds],'Tô những cánh chim và dải đất trước.'),
+    {type:'profile',keep:'outside',regions:holes,note:'Cắt hai hàng lỗ hình thoi đối xứng.'},
+    ...[26,-52,52,-52,52,-52,52].map((angle,i)=>({type:'fold',a:[35*(i+1),0],b:[35*(i+1),160],
+      angle,kind:angle<0?'mountain':'valley',side:-1,plane:'p'+'1'.repeat(i),note:'Gấp zích zắc theo đường thứ '+(i+1)+'.'}))
+  ];
+  return {id:'sunset',title:'Bình phong hoàng hôn',description:'Tô hai mặt, khoét viền và gấp tám dải giấy.',schemaVersion:3,
+    paper:{width:280,height:160,front:'#ffe1a2',back:'#ffefc3'},operations,cursor:operations.length};
+}
 export const templates=[
-  flower,lantern,
+  flower,lantern,landscape(),
   {id:'snow',title:'Hoa giấy bốn cánh',description:'2 nếp gấp, 3 vết cắt, 1 lần mở giấy.',schemaVersion:1,paper:{...DEFAULT_PAPER},operations:[foldV,foldH,{type:'cut',polygon:[[0,0],[48,0],[0,48]],note:'Cắt bỏ tam giác ở góc ngoài, hai cạnh dài 48 mm.'},{type:'cut',polygon:[[100,63],[100,100],[63,100]],note:'Cắt góc gần tâm để tạo lỗ hình thoi khi mở.'},{type:'cut',polygon:[[0,64],[25,78],[0,92]],note:'Cắt một khía tam giác trên cạnh trái, xuyên cả 4 lớp.'},unfold],cursor:6},
   {id:'window',title:'Khung cửa đối xứng',description:'Làm quen với cắt xuyên nhiều lớp giấy.',schemaVersion:1,paper:{...DEFAULT_PAPER,front:'#8daf9b',back:'#dfede3'},operations:[foldV,foldH,{type:'cut',polygon:rect(25,25,75,75),note:'Cắt ô vuông 50 x 50 mm bên trong. Cần dao cắt và tấm lót; không thể chỉ bắt đầu bằng kéo từ cạnh ngoài.'},unfold],cursor:4},
   {id:'petal',title:'Họa tiết tròn',description:'Cắt ellipse đối xứng và mở giấy.',schemaVersion:1,paper:{...DEFAULT_PAPER,front:'#a9a0c0',back:'#e9e5f4'},operations:[foldV,foldH,{type:'cut',polygon:ellipse(50,-22,116,44),note:'Cắt vòng cung ellipse qua cạnh trên.'},{type:'cut',polygon:[[0,70],[28,100],[0,100]],note:'Cắt góc ngoài hình tam giác.'},unfold],cursor:5},

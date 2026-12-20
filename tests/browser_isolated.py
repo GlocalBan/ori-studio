@@ -11,6 +11,10 @@ export async function saveLesson(value){db.lessons.set(value.id,structuredClone(
 export async function listLessons(){return [...db.lessons.values()].map(v=>structuredClone(v));}
 export async function deleteLesson(id){db.lessons.delete(id);}
 export async function saveDraft(value){db.draft=structuredClone(value);}
+export async function editRecord(id,changes){Object.assign(db.lessons.get(id),changes);}
+export async function listDrafts(){return [];}
+export async function dropDraft(){}
+export async function importRecords(records){for(const r of records)await saveLesson(r);}
 export async function getDraft(){return db.draft&&structuredClone(db.draft);}
 '''
 def serve(route):

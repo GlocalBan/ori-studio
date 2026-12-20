@@ -17,6 +17,14 @@ Each operation addresses millimetres on the sheet or a chosen face. `engine.js` 
 - `scene.js` draws the rigid assemblies with front and back surfaces, rims and shadows. During a fold preview it updates transforms and reuses meshes. Automatic quality targets frame intervals of 8.33 ms for orbiting and 16.67 ms for angle changes. It reduces resolution under load and restores detailed shading after input stops.
 - `cloth.js` drives an optional visual mesh with XPBD distance constraints, bending springs and a fixed 1/120 second step. Pinning and deformation never update lesson coordinates. Simulation starts from the current design when a step changes.
 
+## Vector artwork
+
+The drawing workspace maintains an undo stack independent of the lesson. The worker splits edges at crossings, walks directed edges to recover bounded cells and subtracts nested rings. Small endpoint bridges are provisional until a region is applied. Caps, dash patterns, pressure and wave offsets produce polygons in millimetres. The confirmed polygons are the replay source.
+
+Version 3 adds optional sketch paths, layer names, lock and visibility flags and stroke settings to profile, paint and repair steps. Paint projects a mask onto eligible visible material and maps it back to original sheet coordinates. Cuts clip pigment on both sides. SVG uses vector intersections. WebGL and GLB use separate front and back textures up to 2048 pixels on the long edge. A rigid panel with at least 64 triangles uses a local bounding volume hierarchy for ray hits. Simulation uses a separate deforming mesh.
+
+Repair intersects the requested area with missing original material. Folded faces reuse their stored pre-cut footprint. A new fold retires that footprint. Full unfolding restores access to the whole original sheet. Repair restores blank paper. Thin-bridge detection samples nearby opposing edges across remaining material and is advisory.
+
 ## Responsiveness
 
 `tasks.js` sends compilation, cut previews, image processing and contact checks to a worker with a local fallback. Serial numbers prevent canceled cut results from updating the document. `cache.js` keeps a checkpoint every ten steps and a bounded cache of recent frames. A spatial hash speeds up snapping. SVG overlays update independently of the paper paths. Timeline and library thumbnails render as they approach the viewport.
@@ -29,7 +37,7 @@ A lesson contains `schemaVersion`, `title`, `paper`, `operations`, and `cursor`.
 
 Saved library records have an independent UUID and timestamp. Imported JSON cannot set a library UUID. A document-generation token prevents an asynchronous Save from attaching the old document's ID to a newly opened document. IndexedDB transaction completion, not request success, is the save boundary. Draft writes are serialized and debounced by 350 ms. Browser shutdown may interrupt a transaction: explicit JSON export is the portable backup.
 
-IndexedDB and cache storage are origin-scoped. Tabs do not collaboratively synchronize. Multiple tabs can overwrite the single current draft; library records use last successful writer. Conflict detection and multi-tab ownership are future work.
+IndexedDB and cache storage are origin-scoped. Tabs do not collaboratively synchronize. Each draft has its own key as well as a last-opened pointer. Two tabs editing the same draft can still overwrite its autosave. Saving a library record compares its timestamp in the write transaction and offers a copy on conflict. A portable .ori package contains library records, soft-deleted items and drafts. Import validates lessons before adding independent copies in one transaction.
 
 ## Image-to-lesson algorithms
 

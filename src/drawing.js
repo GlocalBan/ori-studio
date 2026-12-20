@@ -162,7 +162,7 @@ export function stroke(points,width) {
 // vertex, larger outside turns and endpoints have circular joins. Split
 // tight reversals into overlapping strips instead of leaving a miter spike.
 export function roundStroke(points,width) {
-  if(!(width>=.1&&width<=10))throw new Error('Độ rộng khe phải từ 0,1 đến 10 mm.');
+  if(!(width>=.1&&width<=50))throw new Error('Độ rộng khe phải từ 0,1 đến 50 mm.');
   const line=points.filter((p,i)=>!i||distance(p,points[i-1])>1e-6);
   if(line.length<2)return [];
   const radius=width/2,step=Math.min(Math.PI/6,2*Math.acos(1-Math.min(.01/radius,.1)));

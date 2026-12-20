@@ -1,3 +1,5 @@
+import {paintPaper,restorePaper,clipPaint} from './paint.js';
+import {faceGroups,faceContours} from './profiles.js';
 import {rememberFold,refold} from './joints.js';
 import {hinge,bend,signedAngle,faceId} from './space.js';
 import {cutProfile} from './profiles.js';
@@ -93,6 +95,24 @@ export function connectedParts(pieces) {
 }
 /** No input mutation. This is a flat-fold model, not a rigid 3D physics solver. */
 export function applyOperation(state, op) {
+  if(op.disabled)return state;
+  const step=(state.step||0)+1;
+  if(op.type==='paint')return {...state,step,paint:paintPaper(state,op)};
+  if(op.type==='repair'){
+    const pieces=restorePaper(state,op);
+    if(pieces.length>LIMITS.pieces)fail('Quá nhiều chi tiết để vá.');
+    return {...state,step,pieces};
+  }
+  const result=applyGeometry(state,op);
+  const cutting=['cut','region','slit','profile'].includes(op.type);
+  if(state.paint?.length)result.paint=cutting?clipPaint(state.paint,result.pieces):state.paint;
+  if(result.folds?.length&&op.type!=='fold'){
+    if(state.domains)result.domains=state.domains;
+    else if(cutting)result.domains=Object.fromEntries(faceGroups(state.pieces).map(g=>[g.id,faceContours(g.parts)]));
+  }
+  return result;
+}
+function applyGeometry(state, op) {
   let pieces,moved;
   const step=(state.step||0)+1;
   let folds=state.folds||[];
@@ -173,26 +193,27 @@ export function replay(paper, operations, cursor=operations.length) {
 export function appendOperation(history,op) {
   if (history.cursor>=LIMITS.operations) throw new Error('Mỗi bài hỗ trợ tối đa 200 bước.');
   const operations=[...history.operations.slice(0,history.cursor),structuredClone(op)];
-  const modern=history.schemaVersion===2||op.type==='refold'||op.type==='profile'||op.angle!==undefined||op.targets||op.plane;
+  const v3=history.schemaVersion===3||['paint','repair'].includes(op.type)||op.sketch;
+  const modern=v3||history.schemaVersion===2||op.type==='refold'||op.type==='profile'||op.angle!==undefined||op.targets||op.plane;
   if(modern&&!op.uid) {
     const ids=new Set(history.operations.map((o,i)=>o.uid??'step-'+i));
     let i=history.cursor;
     while(ids.has('step-'+i))i++;
     operations.at(-1).uid='step-'+i;
   }
-  return {...history,schemaVersion:modern?2:1,operations,cursor:operations.length};
+  return {...history,schemaVersion:v3?3:modern?2:1,operations,cursor:operations.length};
 }
 function fail(message) { throw new Error(message); }
 function finite(value,min,max) {return typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;}
 function point(p) {return Array.isArray(p)&&p.length===2&&p.every(v=>finite(v,-LIMITS.coordinate,LIMITS.coordinate));}
 /** Construct an allowlisted object. Do not trust JSON, stored state, or metadata. */
 export function validateLesson(raw) {
-  if (!raw||typeof raw!=='object'||![1,2].includes(raw.schemaVersion)) fail('Định dạng bài học không hợp lệ (schemaVersion 1, 2).');
+  if (!raw||typeof raw!=='object'||![1,2,3].includes(raw.schemaVersion)) fail('Định dạng bài học không hợp lệ (schemaVersion 1, 2, 3).');
   if (typeof raw.title!=='string'||!raw.title.trim()||raw.title.length>120) fail('Tên bài học phải dài 1–120 ký tự.');
   const p=raw.paper;
   if (!p||!finite(p.width,50,500)||!finite(p.height,50,500)||![p.front,p.back].every(c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c))) fail('Kích thước hoặc màu giấy không hợp lệ.');
   if (!Array.isArray(raw.operations)||raw.operations.length>LIMITS.operations) fail('Danh sách thao tác không hợp lệ hoặc quá 200 bước.');
-  const v2=raw.schemaVersion===2;
+  const v2=raw.schemaVersion>=2;
   const operations=raw.operations.map((op,index)=>{
     const base=validateOp(op);
     if(!v2)return base;
@@ -200,7 +221,7 @@ export function validateLesson(raw) {
     if(op.uid!==undefined&&(typeof op.uid!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(op.uid))) fail('Mã bước không hợp lệ.');
     base.uid=op.uid??'step-'+index;
     const face=id=>typeof id==='string'&&/^p[01]{0,200}$/.test(id);
-    if(base.type==='fold'||base.type==='profile') {
+    if(['fold','profile','paint','repair'].includes(base.type)) {
       if(op.plane!==undefined){if(!face(op.plane))fail('Mặt cắt không hợp lệ.');base.plane=op.plane;}
       if(op.targets!==undefined) {
         if(!Array.isArray(op.targets)||!op.targets.length||op.targets.length>LIMITS.pieces||!op.targets.every(face))fail('Danh sách lớp không hợp lệ.');
@@ -231,15 +252,36 @@ export function validateLesson(raw) {
       if(!Number.isInteger(index)||index<0||index>=LIMITS.pieces||typeof rest!=='boolean'||!['slit','cut','profile'].includes(op.type)) fail('Mảnh giấy không hợp lệ.');
       selection.part={index,rest};
     }
-    if(v2&&op.type==='profile') {
+    if(v2&&op.type==='profile'||raw.schemaVersion===3&&['paint','repair'].includes(op.type)) {
       let budget=16000;
       if(!Array.isArray(op.regions)||!op.regions.length||op.regions.length>512||
         !op.regions.every(poly=>Array.isArray(poly)&&poly.length&&poly.every(r=>Array.isArray(r)&&r.length>=3&&
         (budget-=r.length)>=0&&r.every(point)&&area(r)>EPS))) fail('Đường bao không hợp lệ hoặc vượt 16.000 đỉnh.');
+      let sketch;
+      if(raw.schemaVersion===3&&op.sketch){
+        let left=12000;
+        if(!Array.isArray(op.sketch)||op.sketch.length>512||!op.sketch.every(l=>Array.isArray(l)&&l.length>=2&&(left-=l.length)>=0&&l.every(point)))fail('Nét vẽ không hợp lệ.');
+        sketch=structuredClone(op.sketch);
+      }
+      const data={type:op.type,regions:structuredClone(op.regions),note,...(sketch?{sketch}:{})};
+      if(sketch&&op.layers!==undefined){
+        if(!Array.isArray(op.layers)||op.layers.length!==sketch.length)fail('Lớp nét không khớp bản vẽ.');
+        data.layers=op.layers.map(l=>({name:typeof l?.name==='string'?l.name.slice(0,40):'',hidden:l?.hidden===true,locked:l?.locked===true}));
+      }
+      if(sketch&&op.style){
+        const {width,pitch,cap,pattern}=op.style;
+        if(!finite(width,.1,50)||!finite(pitch,.2,500)||!['flat','round','square'].includes(cap)||!['solid','wave','dash','parallel','saw'].includes(pattern))fail('Kiểu nét không hợp lệ.');
+        data.style={width,pitch,cap,pattern};
+      }
+      if(op.type==='repair')return {...data,front:op.front===true};
+      if(op.type==='paint'){
+        if(!['front','back','visible','both'].includes(op.side)||typeof op.color!=='string'||!/^#[0-9a-f]{6}$/i.test(op.color)||!finite(op.opacity,.01,1))fail('Thông số tô màu không hợp lệ.');
+        return {...data,color:op.color,side:op.side,opacity:op.opacity,erase:op.erase===true};
+      }
       if(!['inside','outside'].includes(op.keep))fail('Chọn vùng giữ lại.');
-      return {...selection,type:'profile',regions:structuredClone(op.regions),keep:op.keep,front:op.front===true,note};
+      return {...selection,...data,keep:op.keep,front:op.front===true,note};
     }
-    if (op.type==='slit'&&validPath(op.points)&&finite(op.width??SLIT_WIDTH,.1,10))
+    if (op.type==='slit'&&validPath(op.points)&&finite(op.width??SLIT_WIDTH,.1,raw.schemaVersion===3?50:10))
       return {...selection,type:'slit',points:op.points.map(p=>[...p]),width:op.width??SLIT_WIDTH,note};
     if (op.type==='cut'&&Array.isArray(op.polygon)&&op.polygon.length>=3&&op.polygon.length<=LIMITS.vertices&&op.polygon.every(point)&&isConvex(op.polygon)) return {...selection,type:'cut',polygon:op.polygon.map(p=>[...p]),note};
     if(v2&&op.type==='refold'&&typeof op.foldUid==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(op.foldUid)&&finite(op.angle,-180,180))
@@ -252,6 +294,10 @@ export function validateLesson(raw) {
   const lesson={schemaVersion:raw.schemaVersion,title:raw.title.trim(),paper:{width:p.width,height:p.height,front:p.front,back:p.back},operations,cursor};
   if(v2&&raw.material) {
     lesson.material={};
+    if(raw.material.opacity!==undefined){
+      if(!finite(raw.material.opacity,.1,1))fail('Độ trong giấy không hợp lệ.');
+      lesson.material.opacity=raw.material.opacity;
+    }
     for(const [k,min,max] of [['thickness',.01,3],['density',10,500],['stiffness',0,1],['damping',0,1],['gravity',0,30],['roughness',0,1]]) {
       if(!finite(raw.material[k],min,max))fail('Thông số giấy không hợp lệ.');
       lesson.material[k]=raw.material[k];

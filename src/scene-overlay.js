@@ -7,7 +7,7 @@ import {segmentDistance} from './drawing.js';
 // Project with the *displayed* transform (including exploded layers). Only
 // paper coordinates leave this module, so camera changes never move a cut.
 export function sceneOverlay(svg,canvas){
-  let lines=[],plane='',removed=[],anchors=[],previous='';
+  let mask=[],color,lines=[],plane='',removed=[],anchors=[],previous='';
   function paint(camera,entries,state,mode,selected,hover,active,angle){
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h)return;
@@ -54,6 +54,13 @@ export function sceneOverlay(svg,canvas){
         parts.push('</g>');
       }
       const entry=byId.get(plane);
+      if(entry&&mask.length){
+        const inv=inverse(entry.piece.matrix);
+        for(const rings of mask){
+          const d=path(entry,rings.map(r=>r.map(p=>applyMatrix(inv,p))));
+          parts.push(`<path data-fill d="${d}" fill="${color}" fill-opacity=".6" fill-rule="evenodd" stroke="${color}" stroke-width="1.6"/>`);
+        }
+      }
       if(entry&&lines.length){
         const inv=inverse(entry.piece.matrix);
         const d=lines.filter(l=>l.length).map(l=>'M'+l.map(v=>point(entry,applyMatrix(inv,v))).join('L')).join('');
@@ -63,7 +70,7 @@ export function sceneOverlay(svg,canvas){
     const next=parts.join('');
     if(next!==previous){svg.innerHTML=next;previous=next;}
   }
-  return {paint,ink(l,id){lines=l;plane=id;},waste(r){removed=r;},
+  return {paint,ink(l,id,regions=[],tint='#147d75'){lines=l;plane=id;mask=regions;color=tint;},waste(r){removed=r;},
     pick(event){
       const b=canvas.getBoundingClientRect(),p=[event.clientX-b.left,event.clientY-b.top];
       let target='',distance=event.pointerType==='touch'?23:14;

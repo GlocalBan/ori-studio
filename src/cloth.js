@@ -1,11 +1,12 @@
 // XPBD distance constraints on material vertices. The bending springs span
 // neighboring triangles and remember the folded rest shape. All units are mm.
 export const presets={
+  art:[.23,140,.54,.09,9.81,.98],gloss:[.18,130,.72,.06,9.81,.21],vellum:[.08,65,.29,.04,9.81,.57],
   thin:[.05,45,.16,.025,9.81,.72],origami:[.12,80,.5,.05,9.81,.8],
   office:[.16,100,.62,.08,9.81,.87],card:[.45,260,.93,.12,9.81,.91]
 };
 export const params=['thickness','density','stiffness','damping','gravity','roughness'];
-export const material=name=>Object.fromEntries(params.map((k,i)=>[k,presets[name][i]]));
+export const material=name=>({...Object.fromEntries(params.map((k,i)=>[k,presets[name][i]])),...(name==='vellum'?{opacity:.62}:{})});
 export function cloth(points,triangles,settings,table) {
   const x=Float64Array.from(points.flat()),old=x.slice(),weights=new Float64Array(points.length);
   weights.fill(80/settings.density);
@@ -50,6 +51,8 @@ export function cloth(points,triangles,settings,table) {
       }
       for(let i=2;i<x.length;i+=3)if(x[i]<table&&weights[(i/3)|0]) {
         x[i]=table;old[i]=table;
+        // Limit sliding of the sheet on the work surface.
+        for(const j of [i-1,i-2])old[j]+=(x[j]-old[j])*.12;
       }
     }
   }

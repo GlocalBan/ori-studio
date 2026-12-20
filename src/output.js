@@ -37,9 +37,11 @@ export async function png(art,size,white) {
     return blob;
   } finally {canvas.width=canvas.height=1;}
 }
-export function printSheets(root,state,creases,title) {
+export function printSheets(root,state,creases,title,format) {
   const {width,height}=state.paper;
-  const nx=Math.ceil(width/186),ny=Math.ceil(height/212);
+  const large=format==='A3';
+  root.classList.toggle('a3',large);
+  const nx=Math.ceil(width/(large?273:186)),ny=Math.ceil(height/(large?335:212));
   const w=width/nx,h=height/ny;
   const svg=outlineArt(state,false,creases);
   const body=svg.slice(svg.indexOf('>')+1,-6);

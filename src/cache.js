@@ -18,7 +18,8 @@ export function compileData(candidate) {
   });
   return {validated,frames,costs};
 }
-const vertexCount=s=>s.pieces.reduce((n,p)=>n+p.polygon.length,0);
+const vertexCount=s=>s.pieces.reduce((n,p)=>n+p.polygon.length,0)+
+  (s.paint||[]).reduce((n,p)=>n+p.regions.reduce((m,rings)=>m+rings.reduce((sum,r)=>sum+r.length,0),0),0);
 export function timeline({validated,frames,costs}) {
   const recent=new Map(frames), steps=[];
   let ops=validated.operations,paper=validated.paper;

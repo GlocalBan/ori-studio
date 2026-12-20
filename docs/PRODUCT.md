@@ -6,18 +6,20 @@ Make it possible to experiment on virtual paper, see the result immediately, and
 
 The phrase "two screens" is implemented as two synchronized panes on desktop and two stacked panes on a small viewport. Separate windows or external-monitor projection are not included.
 
-## Delivered in version 2
+## Delivered in version 3
 
 | Workflow | Available | Scope |
 | --- | --- | --- |
+| Fill | Multi-stroke sketches, nested regions, pressure, boolean operations, front and back colour | Confirmed strokes remain editable as source paths. Repairs restore unpainted material. |
+| Organize | Named stroke layers, folders, tags, favourites, trash, draft recovery and .ori backups | Browser storage remains local to the origin. |
 | Fold | Default 2D, optional 3D, direct crease drawing, reopening individual folds, signed angles, collision warnings | Crossings allowed. Linked faces must stay connected. |
 | Cut | Direct drawing on 2D and 3D faces, lines, editable paths, freehand, Bézier, shapes, symmetry, patterns, inside/outside and separate products | Normal projection onto a chosen working plane. Targets include unlocked, first or checked layers. |
 | Inspect | Grid, snap, rulers, angled guides, length, angle, area, stack depth, layer separation, cut masks, camera presets | Display spacing and paper deformation leave design dimensions unchanged. |
 | Simulate | Material presets, thickness, stiffness, gravity, drag and pins | Qualitative preview, resets with the step. |
-| Teach | Six examples, notes, timeline, step playback, 3D rotation, printed instructions | Physical feasibility needs a real paper trial. |
+| Teach | Seven examples, notes, timeline, step playback, 3D rotation, printed instructions | Physical feasibility needs a real paper trial. |
 | Revise | Edit, disable, reorder, compare, save separately and restore with downstream validation | IndexedDB and portable JSON, local to the browser. |
 | Trace | Image or camera, crop, rotate, mask brush, threshold, vector outlines or grid | High contrast works best. |
-| Export | SVG, PNG up to 8192 px, GLB, tiled A4 patterns with 50 mm calibration | Verify print scale and any machine cutting workflow separately. |
+| Export | Layered SVG, DXF, SVG sequence ZIP, PNG up to 8192 px, textured GLB, tiled A4 and A3 patterns with 50 mm calibration | Verify print scale and any machine cutting workflow separately. |
 
 ## Acceptance criteria for the current slice
 
