@@ -1,3 +1,4 @@
+import {prepareTurn} from './joints.js';
 import {point3,faceId,sub,dot,normal,unit,turn,locate,pose,hinge,signedAngle} from './space.js';
 
 const axes=[0,1,2],eps=1e-6;
@@ -67,6 +68,18 @@ export function collisions(state) {
   return test(tris,tree([...tris]));
 }
 export function sweep(state,op) {
+  if(op.type==='refold'){
+    const turn=prepareTurn(state,op.foldUid),start=turn.joint.angle;
+    const moving=state.pieces.filter(p=>turn.pivots.has(faceId(p)));
+    const root=tree(triangulate(state.pieces.filter(p=>!turn.pivots.has(faceId(p)))));
+    const steps=Math.ceil(Math.abs(op.angle-start)/2);
+    for(let i=1;i<=steps;i++){
+      const angle=start+(op.angle-start)*i/steps;
+      const hit=test(triangulate(moving.map(p=>({...p,pose:turn.frame(p,angle)}))),root);
+      if(hit.ids.length)return {...hit,angle:Math.round(angle*10)/10};
+    }
+    return {ids:[],contacts:[]};
+  }
   const a=hinge(state,op),angle=signedAngle(op),count=Math.max(1,Math.ceil(Math.abs(angle)/2));
   const root=tree(triangulate(a.panels.filter(p=>!p.moving))),moving=a.panels.filter(p=>p.moving);
   function at(value) {

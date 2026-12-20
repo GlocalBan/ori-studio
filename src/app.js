@@ -1,3 +1,6 @@
+import {atlas} from './atlas.js';
+import {projected} from './space.js';
+import {refold,prepareTurn} from './joints.js';
 import {guides} from './guides.js';
 import {outlineArt,png,printSheets} from './output.js';
 import {revisionEditor} from './revisions.js';
@@ -17,7 +20,7 @@ import {playFold,stepDiagram,icon,hydrateIcons,thumbnail,renderSVG,renderOverlay
 const $=id=>document.getElementById(id);
 const clone=value=>structuredClone(value);
 let lesson,states=[],savedId=null,dirty=false,revision=0,documentToken=0;
-let shapePreview=false;
+let shapePreview=false,jointPreview=null;
 let tool='fold',draftPoints=[],pointer=null,drag=null,measurement=null,zoomBox;
 let previewFolded=false,learning=false,playFromStart=true,playTimer=null,toastTimer,draftTimer;
 let draftQueue=Promise.resolve(),storageWarning=false;
@@ -106,17 +109,33 @@ function toast(message,error=false) {
 function report(error) { console.warn(error);toast(error?.message||'Có lỗi xảy ra.',true); }
 const state=()=>states[lesson.cursor];
 const readProject=()=>({lesson,states,learning,doc:documentToken,revision});
-const space=workbench({read:readProject,error:report,mobile:setMobileResult,
+const splits=[50,33];
+let splitMode=0;
+function switchSplit(on){
+  splits[splitMode]=Number(divider.getAttribute('aria-valuenow'));
+  splitMode=Number(on);
+  splitPanes(splits[splitMode]);
+}
+function spatialPointer(type,event,point,samples,scale){
+  const input={target:$('editor'),paperPoint:point,samples,scale,button:0,isPrimary:true,pointerType:event.pointerType,
+    clientX:event.clientX,clientY:event.clientY,altKey:event.altKey,shiftKey:event.shiftKey};
+  if(type==='down')invalidateCut();
+  ({down:beginDrawing,move:moveDrawing,up:endDrawing,cancel:cancelDrawing})[type](input);
+}
+const pending=()=>!learning&&(shapePreview||draftPoints.length>0);
+const space=workbench({commit,hint:updateHint,draw:spatialPointer,pending,split:switchSplit,
+  ensureTool(){if(!isLineTool()&&!isShapeTool()){ $('extra-grid').hidden=false;$('more-tools').setAttribute('aria-expanded','true');selectTool('freehand');}},
+  mark(...args){map.select(...args);queueOverlayRender();},
+  previewJoint(op){
+    jointPreview=op?{source:state(),future:projected(refold(state(),op)),angle:op.angle}:null;
+    renderResult.key=null;
+    renderCanvases();
+  },
+  read:readProject,error:report,mobile:setMobileResult,
   redraw(){zoomBox=fitBox(board());renderCanvases();},
   material(material){
     if(learning)return;
     ensureModern();lesson.material=material;touch();toast('Đã lưu vật liệu.');
-  },
-  replaceFold(angle){
-    const draft=clone(lesson),i=draft.cursor-1;
-    if(draft.operations[i]?.type!=='fold'||learning)return;
-    draft.operations[i].angle=angle;draft.operations[i].kind=angle<0?'mountain':'valley';
-    draft.schemaVersion=2;replaceProject(draft);
   },
   download:(blob,ext)=>download(blob,filename(ext))});
 function ensureModern(){
@@ -136,6 +155,8 @@ async function replaceProject(candidate,asCopy=false){
   }catch(error){report(error);return false;}
 }
 const board=()=>space.board(state());
+const map=atlas({board,state,flatCreases:()=>creaseSegments(lesson.operations,states,lesson.cursor),
+  layers:space.layers,pick:space.choose,paint:renderCanvases});
 const ruler=guides(()=>{measurement=null;render(false);});
 const cuts=cutControls({
   select:selectTool,layers:()=>space.layerInfo(),spatial:()=>state().pieces.length>=350||state().pieces.some(p=>p.pose),
@@ -147,10 +168,11 @@ function drawnPoints(){
   return tool==='bezier'&&draftPoints.length===4?bezier(draftPoints):draftPoints;
 }
 const hasPath=()=>!learning&&!drag?.drawing&&['line','freehand','bezier'].includes(tool)&&draftPoints.length>=2;
-const hasPreview=()=>!learning&&(hasPath()||isShapeTool()&&shapePreview);
+const hasPolyline=()=>tool==='polyline'&&draftPoints.length>=2;
+const hasPreview=()=>!learning&&(hasPath()||hasPolyline()||isShapeTool()&&shapePreview);
 function pendingOperation(){
   if(isShapeTool())return shapeOp(null);
-  if(hasPath())return cuts.path(drawnPoints());
+  if(hasPath()||hasPolyline())return cuts.path(drawnPoints());
   return null;
 }
 function blank(paper=DEFAULT_PAPER) {return {schemaVersion:1,title:'Bài gấp mới',paper:{...paper},operations:[],cursor:0};}
@@ -224,13 +246,30 @@ async function commit(op,prepared) {
     if(learning||stamp!==revision)return false;
     if(lesson.schemaVersion===1&&next.schemaVersion===2)savedId=null;
     pause();playFromStart=false;states.append(next,nextState);lesson=next;shapePreview=false;draftPoints=[];drag=null;measurement=null;
-    if(op.type==='fold'||op.type==='unfold'||op.part||op.keep==='inside') zoomBox=fitBox(state());
+    if(op.type==='fold'||op.type==='refold'||op.type==='unfold'||op.part||op.keep==='inside') zoomBox=fitBox(state());
     touch();
     render(true);
+    if(operation.type==='refold'&&!space.active)animateJoint(states[lesson.cursor-1],operation,state(),false);
     return true;
   }catch(error){report(error);return false;}
 }
 let stopFold;
+function animateJoint(before,op,after,reverse){
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  if(space.active){space.animate(before,op,after,reverse);return;}
+  const rotation=prepareTurn(before,op.foldUid),svg=$('fold-motion');
+  const start=performance.now(),from=rotation.joint.angle;
+  let frame;
+  function paint(time){
+    const t=Math.min(1,(time-start)/420),u=(1-Math.cos(Math.PI*t))/2;
+    const n=from+(op.angle-from)*(reverse?1-u:u);
+    const snapshot=projected({...before,pieces:before.pieces.map(p=>({...p,pose:rotation.frame(p,n)}))});
+    if(snapshot.pieces.length)renderSVG(svg,snapshot,{folded:true,drawing:true,box:fitBox(snapshot)});
+    if(t<1)frame=requestAnimationFrame(paint);else svg.replaceChildren();
+  }
+  frame=requestAnimationFrame(paint);
+  stopFold=()=>{cancelAnimationFrame(frame);svg.replaceChildren();};
+}
 function goto(index,{stop=true}={}) {
   playFromStart=false;
   const previous=lesson.cursor;
@@ -239,6 +278,7 @@ function goto(index,{stop=true}={}) {
   lesson.cursor=next;zoomBox=fitBox(state());shapePreview=false;draftPoints=[];drag=null;measurement=null;revision++;scheduleDraft();render(false);
   const step=Math.min(previous,next);
   const op=lesson.operations[step];
+  if(Math.abs(previous-next)===1&&op?.type==='refold'&&!op.disabled)animateJoint(states[step],op,states[next],next<previous);
   if(learning&&Math.abs(previous-next)===1&&op?.type==='fold'&&!op.disabled&&!matchMedia('(prefers-reduced-motion: reduce)').matches) {
     space.animate(states[step],op,states[next],next<previous);
     if(op.angle===undefined)stopFold=playFold($('fold-motion'),states[step],states[step+1],op,next<previous);
@@ -248,12 +288,14 @@ function goto(index,{stop=true}={}) {
 }
 function labelFor(op) {
   if(op?.disabled)return 'Tạm tắt · '+op.type;
+  if(op?.type==='refold')return op.angle?'Chỉnh nếp '+op.angle+'°':'Mở một nếp';
   if(op?.type==='profile')return op.keep==='inside'?'Giữ vùng chọn':'Cắt đường bao';
   if(op?.type==='fold')return (op.kind==='mountain'?'Gấp núi ':'Gấp thung lũng ')+Math.abs(signedAngle(op))+'°';
   return !op?'Chuẩn bị giấy':op.type==='slit'?(op.points.length===2?'Cắt thẳng':'Cắt nối đoạn'):op.type==='region'?(op.keep==='inside'?'Xóa phần ngoài':'Xóa phần trong'):op.type==='cut'?'Cắt xuyên các lớp':'Mở hết giấy';}
 function shortLabel(op) {
   if(!op) return 'Tờ giấy';
   if(op.disabled)return 'Tạm tắt';
+  if(op.type==='refold')return op.angle?'Chỉnh nếp':'Mở nếp';
   if(op.type==='profile')return 'Đường bao';
   if(op.type==='fold') return op.kind==='mountain'?'Gấp núi':'Gấp nếp';
   if(op.type==='slit') return op.part?'Cắt & tách mảnh':op.points.length===2?'Cắt thẳng':'Cắt nối đoạn';
@@ -263,7 +305,7 @@ function shortLabel(op) {
 }
 function glyphFor(op) {
   if(!op) return 'sheet';
-  return {fold:'fold',slit:op.points?.length>2?'polyline':'line',region:'polyline',cut:'scissors',profile:'scissors',unfold:'unfold'}[op.type]||'fold';
+  return {fold:'fold',slit:op.points?.length>2?'polyline':'line',region:'polyline',cut:'scissors',profile:'scissors',unfold:'unfold',refold:'unfold'}[op.type]||'fold';
 }
 function description(op) {
   if(!op) return 'Chọn hai điểm cho nếp gấp, hoặc mở một mẫu trong thư viện.';
@@ -354,8 +396,17 @@ function editorScale() {
 }
 function draftOverlay() {
   const scale=editorScale();
-  if(learning) return operationOverlay(lesson.operations[lesson.cursor],state(),{scale});
-  let overlay=ruler.overlay(scale,tool==='measure',state())+space.highlight(board());
+  if(learning){
+    space.ink([]);
+    const op=lesson.operations[lesson.cursor];
+    if(op?.type==='refold'){
+      map.select(op.foldUid,false);
+      return map.overlay(scale);
+    }
+    return operationOverlay(op,state(),{scale});
+  }
+  let overlay=map.overlay(scale)+ruler.overlay(scale,tool==='measure',state());
+  let outlines=[];
   if(tool==='fold'&&draftPoints.length) {
     const a=draftPoints[0],b=draftPoints[1]||pointer||a;
     const side=draftPoints.length===2&&pointer?Math.sign(cross(a,b,pointer)):undefined;
@@ -366,6 +417,7 @@ function draftOverlay() {
     const points=drawnPoints();
     let lines;
     try{lines=cuts.centerlines(points);}catch{lines=[points];}
+    outlines=lines;
     overlay+=inkOverlay(lines,slitWidth(),scale,!!drag?.drawing);
     if(tool==='bezier'&&draftPoints.length===4) {
       overlay+=`<polyline points="${draftPoints.join(' ')}" fill="none" stroke="#304b65" stroke-dasharray="${4*scale}" stroke-width="${1.5*scale}"/>`;
@@ -373,6 +425,7 @@ function draftOverlay() {
     }
   } else if(isLineTool()&&draftPoints.length) {
     const points=pointer&&hovering&&!drag?.vertexEdit&&!hasPath()?[...draftPoints,pointer]:drawnPoints();
+    try{outlines=cuts.centerlines(points);}catch{outlines=[points];}
     if(tool==='polyline'&&draftPoints.length>=3) {
       overlay+=operationOverlay({type:'region',polygon:draftPoints},state(),{scale});
       const [x,y]=draftPoints[0];
@@ -386,6 +439,7 @@ function draftOverlay() {
   if(isShapeTool()&&((drag&&!drag.pan)||shapePreview)) {
     const op=shapeOp(drag?.handle||drag?.pan?null:drag);
     if(op) {
+      outlines=(op.regions?.flat()||[op.polygon]).map(r=>[...r,r[0]]);
       overlay+=operationOverlay(op,state(),{draft:true,scale});
       if(shapePreview&&(!drag||drag.handle||drag.pan)) overlay+=shapeHandles(currentBox(),scale);
     }
@@ -397,6 +451,7 @@ function draftOverlay() {
     if(d>.05) overlay+=dimensionBadge((a[0]+b[0])/2,(a[1]+b[1])/2-14*scale,`${d.toFixed(1)} mm · ${screenAngle(a,b).toFixed(1)}°`,scale);
   }
   if(hovering&&lastSnap&&tool!=='pan'&&tool!=='freehand'&&!drag?.pan) overlay+=snapIndicator(lastSnap,scale);
+  space.ink(outlines);
   return overlay;
 }
 function renderCanvases() {
@@ -405,8 +460,8 @@ function renderCanvases() {
   stopFold=null;
   $('grid-btn').setAttribute('aria-pressed',String($('grid-toggle').checked));
   $('snap-btn').setAttribute('aria-pressed',String($('snap-toggle').checked));
-  renderSVG($('editor'),board(),{folded:true,drawing:$('drawing-view').getAttribute('aria-pressed')==='true',grid:$('grid-toggle').checked,gridSize:Number($('grid-size').value),margin:Math.max(0,Math.min(50,Number($('margin').value)||0)),mesh:$('mesh-toggle').checked,box:zoomBox,paperGuide:true,overlay:draftOverlay()});
-  const key=[documentToken,revision,previewFolded,showCreases,learning,hasPreview(),tool,space.active].join();
+  renderSVG($('editor'),board(),{folded:true,hidden:map.hidden,spread:map.spread,sides:$('map-side').checked,drawing:$('drawing-view').getAttribute('aria-pressed')==='true',grid:$('grid-toggle').checked,gridSize:Number($('grid-size').value),margin:Math.max(0,Math.min(50,Number($('margin').value)||0)),mesh:$('mesh-toggle').checked,box:zoomBox,paperGuide:true,overlay:draftOverlay()});
+  const key=[documentToken,revision,space.busy,previewFolded,showCreases,learning,hasPreview(),tool,space.active].join();
   if(hasPreview())queueResult();else if(renderResult.key!==key)renderResult();
   renderResult.key=key;
   $('preview-flat').setAttribute('aria-pressed',String(!previewFolded));
@@ -423,14 +478,19 @@ function queueResult() {
     try {
       const op=pendingOperation();
       if(!op||!hasPreview())return renderResult();
-      const {snapshot,parts}=await compute('apply',{state:state(),op},documentToken);
+      const {snapshot,parts,loss}=await compute('preview',{state:state(),op},documentToken);
       if(id!==resultSerial||stamp!==revision||!hasPreview())return;
       counts.set(snapshot,parts.length);
-      renderResult({snapshot,caption:'Xem trước'});
+      renderResult({snapshot,loss,caption:'Xem trước'});
     } catch {
       if(id===resultSerial&&stamp===revision&&hasPreview())renderResult({snapshot:state(),caption:'Kiểm tra vùng cắt',invalid:true});
     }
   },45);
+}
+function resultView(snapshot) {
+  if(!previewFolded)return snapshot;
+  const view=projected(snapshot);
+  return view.pieces.length?view:projected(snapshot,snapshot.pieces[0]?.face);
 }
 function previewResult() {
   if(!hasPreview())return {snapshot:state(),caption:'Thành phẩm'};
@@ -443,13 +503,23 @@ function previewResult() {
 function renderResult(preview) {
   ++resultSerial;
   clearTimeout(resultTimer);
+  if(jointPreview?.source!==state())jointPreview=null;
+  if(jointPreview&&!space.active&&space.busy&&!hasPreview()){
+    $('result-title').textContent='Xem trước · '+jointPreview.angle+'°';
+    const flat=jointPreview.future;
+    if(flat.pieces.length)renderSVG($('preview'),flat,{folded:true});
+    for(const id of ['svg-export','png-export','expand-preview'])$(id).disabled=true;
+    return;
+  }
   const {snapshot:result,caption,invalid}=preview||previewResult();
   const pending=hasPreview();
   renderResult.key=null;
   $('result-title').textContent=space.active?'Không gian 3D':caption;
-  space.preview(pending&&!invalid?result:null);
+  map.loss(preview?.loss);
+  queueOverlayRender();
+  space.preview(pending&&!invalid?result:null,preview?.loss);
   const creases=!previewFolded&&showCreases?creaseSegments(lesson.operations,states,lesson.cursor):[];
-  renderSVG($('preview'),result,{folded:previewFolded,creases});
+  renderSVG($('preview'),resultView(result),{folded:previewFolded,creases});
   const ratio=materialArea(result)/(lesson.paper.width*lesson.paper.height);
   $('area-label').textContent=`${(ratio*100).toFixed(1)}% diện tích giấy`;
   $('pieces-label').textContent=`${pieceCount(result)} mảnh`;
@@ -483,6 +553,7 @@ $('drawing-view').onclick=()=>{
 };
 function updateHud(e) {
   const hud=$('cursor-hud');
+  if(e.paperPoint){hud.hidden=true;return;}
   if(learning||!hovering||!pointer||tool==='pan'){hud.hidden=true;return;}
   const lock=angleLocked,segment=a=>`${fmt(distance(a,pointer))} mm · ${fmt(screenAngle(a,pointer))}°`;
   let text='',locked=false;
@@ -527,7 +598,12 @@ function updateHint() {
   if(isShapeTool()&&shapePreview) $('shape-summary').textContent=`${cuts.names[tool]} ${fmt($('cut-w').valueAsNumber)} × ${fmt($('cut-h').valueAsNumber)} mm`;
   for(const el of document.querySelectorAll('[data-shape]')) el.hidden=el.dataset.shape!==tool;
   cuts.sync(tool);
+  space.buttons();
   $('path-confirm').hidden=!hasPath();
+  $('scene-confirm').hidden=!space.active||!hasPreview();
+  $('scene-region').hidden=!isShapeTool()&&drawnPoints().length<3;
+  $('scene-region').textContent=isShapeTool()?'Chọn phần':'Khép vùng';
+  $('scene-apply').textContent=isShapeTool()?'Cắt ngay':'Cắt theo nét';
   $('line-size').hidden=tool!=='line';
   $('path-region').hidden=tool==='line'||drawnPoints().length<3;
   $('smooth-settings').hidden=learning||tool!=='freehand';
@@ -555,13 +631,14 @@ function selectTool(value) {
   $('tool-settings').scrollTop=0;
   ruler.clear();freePoints=[];tool=value;shapePreview=false;draftPoints=[];drag=null;measurement=null;
   document.querySelectorAll('[data-tool]').forEach(b=>{const on=b.dataset.tool===value;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
+  map.resetSpread();space.tool(isShapeTool()||isLineTool());
   $('editor').style.cursor=value==='pan'?'grab':'crosshair';render(false);
 }
 function pointerPosition(e,{snap=true,track=false}={}) {
-  const matrix=$('editor').getScreenCTM();
+  const matrix=e.paperPoint?{a:1/e.scale,inverse:()=>new DOMMatrix()}:$('editor').getScreenCTM();
   if(!matrix) return [0,0];
   const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());
-  let p=[pt.x,pt.y],snapped=null,locked=false;
+  let p=e.paperPoint||[pt.x,pt.y],snapped=null,locked=false;
   if(snap&&!e.altKey&&$('snap-toggle').checked) {
     const step=Number($('grid-size').value),candidates=[];
     const snapRadius=Math.min(100,9/Math.max(Math.abs(matrix.a),.01));
@@ -664,7 +741,7 @@ function smoothFreehand(){
   draftPoints=smoothStroke(freePoints,Number($('smooth').value),strokePixel);
 }
 function recordInk(event,finish=false) {
-  const inv=$('editor').getScreenCTM()?.inverse();
+  const inv=event.paperPoint?{a:1,b:0,c:0,d:1,e:0,f:0}:$('editor').getScreenCTM()?.inverse();
   if(!inv)return;
   const sample=e=>{
     const x=inv.a*e.clientX+inv.c*e.clientY+inv.e;
@@ -679,6 +756,10 @@ function recordInk(event,finish=false) {
     }
     freePoints.push(p);pointer=p;drag.inkDirty=true;
   };
+  if(event.paperPoint){
+    for(const [clientX,clientY] of [...event.samples,event.paperPoint])sample({clientX,clientY});
+    return;
+  }
   for(const e of event.getCoalescedEvents?.()||[])sample(e);
   sample(event);
 }
@@ -887,8 +968,21 @@ $('preview-shape').addEventListener('click',previewShape);
 $('apply-shape').addEventListener('click',applyShape);
 $('shape-apply').addEventListener('click',applyShape);
 $('shape-cancel').addEventListener('click',()=>{invalidateCut();shapePreview=false;render(false);});
-$('editor').addEventListener('pointerdown',e=>{
-  if(!e.isPrimary) return;
+$('scene-cancel').onclick=()=>{invalidateCut();draftPoints=[];freePoints=[];shapePreview=false;drag=null;render(false);};
+$('scene-apply').onclick=()=>isShapeTool()?applyShape():finishPath();
+$('scene-region').onclick=()=>isShapeTool()?chooseShapePart():cutRegion();
+$('editor').addEventListener('pointerdown',beginDrawing);
+function beginDrawing(e){
+  if(!e.isPrimary)return;
+  if(e.target.dataset.joint)return space.changeChoice(e.target.dataset.joint);
+  if(e.target.dataset.layer){
+    map.resetSpread();
+    if(tool==='fold'||tool==='pan')return space.choose(e.target.dataset.layer);
+    renderCanvases();
+  }
+  if(space.busy)return;
+  if(map.spread||!$('stack-card').hidden){map.resetSpread();renderCanvases();}
+  $('stack-info').hidden=true;
   if(e.button===1) {
     e.preventDefault();
     $('editor').setPointerCapture(e.pointerId);
@@ -897,8 +991,10 @@ $('editor').addEventListener('pointerdown',e=>{
   }
   if(learning||e.button!==0) return;
   pause();
-  $('editor').setPointerCapture(e.pointerId);
-  $('editor').focus({preventScroll:true,focusVisible:false});
+  if(!e.paperPoint){
+    $('editor').setPointerCapture(e.pointerId);
+    $('editor').focus({preventScroll:true,focusVisible:false});
+  }
   const raw=pointerPosition(e,{snap:false});
   const handle=e.target.dataset.handle;
   if(isShapeTool()&&shapePreview&&handle) {
@@ -909,7 +1005,7 @@ $('editor').addEventListener('pointerdown',e=>{
   if(tool==='freehand'){
     ++resultSerial;clearTimeout(resultTimer);
     lastSnap=null;angleLocked=false;pointer=raw;
-    strokePixel=editorScale();
+    strokePixel=e.scale||editorScale();
     drag={drawing:true,sampleStep:.35*strokePixel};
     freePoints=[raw];draftPoints=[raw];
     $('cursor-hud').hidden=true;
@@ -950,8 +1046,10 @@ $('editor').addEventListener('pointerdown',e=>{
   } else {
     drag={a:p,b:p,screen:[e.clientX,e.clientY],box:{...zoomBox},matrix:$('editor').getScreenCTM()};
   }
-});
-$('editor').addEventListener('pointermove',e=>{
+}
+$('editor').addEventListener('pointermove',moveDrawing);
+function moveDrawing(e){
+  if(!e.paperPoint&&!drag&&!learning)map.inspect(pointerPosition(e,{snap:false}));
   if(!e.isPrimary) return;
   hovering=true;
   if(drag?.pan||tool==='pan'&&drag) {
@@ -989,11 +1087,13 @@ $('editor').addEventListener('pointermove',e=>{
   }
   queueOverlayRender();
   updateHud(e);
-});
+}
 $('editor').addEventListener('pointerleave',()=>{
+  $('stack-info').hidden=true;
   hovering=false;lastSnap=null;$('cursor-hud').hidden=true;$('pointer-label').textContent='— mm';queueOverlayRender();
 });
-$('editor').addEventListener('pointerup',e=>{
+$('editor').addEventListener('pointerup',endDrawing);
+function endDrawing(e){
   if(!drag||!e.isPrimary) return;
   const d=drag;
   if(d.pan) {
@@ -1050,14 +1150,15 @@ $('editor').addEventListener('pointerup',e=>{
     }
     previewShape();
   }
-});
-$('editor').addEventListener('pointercancel',()=>{
+}
+$('editor').addEventListener('pointercancel',cancelDrawing);
+function cancelDrawing(){
   if((tool==='line'||drag?.drawing)&&!drag?.pan){draftPoints=[];freePoints=[];}
   if(drag?.handle) setBox(drag.box);
   if(drag?.vertexEdit) draftPoints[drag.index]=drag.original;
   drag=null;
   render(false);
-});
+}
 function zoom(factor,pivot) {
   const original=fitBox(board());
   if(zoomBox.width*factor<original.width/8||zoomBox.width*factor>original.width*4) return;
@@ -1223,7 +1324,7 @@ $('export-options').addEventListener('click',()=>{
 function outputArt() {
   const lines=$('export-creases').checked&&!previewFolded
     ? creaseSegments(lesson.operations,states,lesson.cursor) : [];
-  return ($('export-outline').checked?outlineArt:exportSVG)(state(),previewFolded,lines);
+  return ($('export-outline').checked?outlineArt:exportSVG)(resultView(state()),previewFolded,lines);
 }
 $('svg-export').addEventListener('click',()=>{try{download(new Blob([outputArt()],{type:'image/svg+xml'}),filename('svg'));}catch(e){report(e);}});
 $('png-export').addEventListener('click',async()=>{
@@ -1319,12 +1420,13 @@ $('expand-preview').addEventListener('click',()=>{
   pause();
   const {snapshot,invalid}=previewResult();
   if(invalid) return;
-  viewerBounds=fitBox(snapshot,previewFolded);
+  const view=resultView(snapshot);
+  viewerBounds=fitBox(view,previewFolded);
   $('viewer-title').textContent=shapePreview?'Xem trước · '+lesson.title:lesson.title;
   $('viewer').showModal();
   viewer.replaceChildren();
   const creases=showCreases&&!previewFolded?creaseSegments(lesson.operations,states,lesson.cursor):[];
-  renderSVG(viewer,snapshot,{folded:previewFolded,creases});
+  renderSVG(viewer,view,{folded:previewFolded,creases});
   const art=document.createElementNS(viewer.namespaceURI,'g');
   art.dataset.art='';
   art.append(...viewer.children);
@@ -1504,7 +1606,7 @@ window.addEventListener('keydown',e=>{
     expandEditor(false);
     return;
   }
-  if(e.key==='Escape'){invalidateCut();ruler.clear();freePoints=[];shapePreview=false;draftPoints=[];drag=null;measurement=null;pause();render(false);return;}
+  if(e.key==='Escape'){map.resetSpread();invalidateCut();ruler.clear();freePoints=[];shapePreview=false;draftPoints=[];drag=null;measurement=null;pause();render(false);return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();$('save-btn').click();return;}
   if(e.key==='Enter'&&drag?.drawing)return;
   if(e.key==='Enter'&&!learning&&isShapeTool()&&shapePreview&&

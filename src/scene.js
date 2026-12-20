@@ -1,3 +1,6 @@
+import {sceneOverlay} from './scene-overlay.js';
+import {applyMatrix} from './geometry.js';
+import {prepareTurn,joints} from './joints.js';
 import * as T from './vendor-render.js';
 import {pose,point3,normal,turn,signedAngle,hinge} from './space.js';
 import {faceGroups,faceContours,triangles} from './profiles.js';
@@ -5,7 +8,7 @@ import {cloth} from './cloth.js';
 
 const V=(x,y,z)=>new T.Vector3(x,-y,z);
 const xyz=p=>V(...p);
-const vectors={iso:[.68,.96,1.35],top:[0,0,1],bottom:[0,0,-1],front:[0,1,0],back:[0,-1,0],left:[-1,0,0],right:[1,0,0]};
+const vectors={iso:[.29,.98,1.55],top:[0,0,1],bottom:[0,0,-1],front:[0,1,0],back:[0,-1,0],left:[-1,0,0],right:[1,0,0]};
 function fibre() {
   const pixels=new Uint8Array(256*256*4);
   let seed=413;
@@ -30,6 +33,29 @@ function matrix(frame,offset) {
   const [u,v,o]=frame,a=xyz(u),b=xyz(v).negate(),n=a.clone().cross(b);
   return new T.Matrix4().makeBasis(a,b,n).setPosition(xyz(o).add(offset));
 }
+// Shade the fibre at the crease in paper space, independent of triangulation.
+// Uniforms describe up to four supporting lines per panel.
+function paperFinish(material,paper,lines) {
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.oriEdges={value:lines};
+    shader.uniforms.oriSheet={value:new T.Vector2(paper.width,paper.height)};
+    shader.vertexShader='varying vec2 oriCoord;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\noriCoord=vec2(position.x,-position.y);');
+    shader.fragmentShader='varying vec2 oriCoord; uniform vec4 oriEdges[4]; uniform vec2 oriSheet;\n'+
+      shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+        vec2 paperUV=oriCoord/oriSheet;
+        float light=1.14-.22*paperUV.y-.11*paperUV.x;
+        for(int i=0;i<4;i++){
+          vec4 e=oriEdges[i];
+          float dist=abs(dot(oriCoord,e.xy)+e.z);
+          float line=exp(-dist*.20);
+          light*=1.-.31*line*max(0.,e.w)+.16*line*max(0.,-e.w);
+          light+=abs(e.w)*.16*exp(-dist*2.7);
+        }
+        diffuseColor.rgb*=light;
+      `);
+  };
+}
 function makeMesh(group,paper,settings,map) {
   const paths=faceContours(group.parts);
   const vertices=[],uv=[],walls=[],lines=[],half=settings.thickness/2;
@@ -50,19 +76,20 @@ function makeMesh(group,paper,settings,map) {
     g.setAttribute('position',new T.Float32BufferAttribute(values,3));g.computeVertexNormals();
     return g;
   };
-  const surface=geometry(vertices);
+  const surface=geometry(vertices),linesAtFold=Array.from({length:4},()=>new T.Vector4(0,0,0,0));
   surface.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   for(const front of [true,false]) {
     const m=new T.MeshStandardMaterial({color:front?paper.front:paper.back,side:front?T.FrontSide:T.BackSide,
       roughness:settings.roughness,map,bumpMap:map,bumpScale:.025});
+    paperFinish(m,paper,linesAtFold);
     const mesh=new T.Mesh(surface,m);
     mesh.castShadow=mesh.receiveShadow=true;mesh.position.z=front?half:-half;
     mesh.userData.face=group.id;body.add(mesh);
   }
   body.add(new T.Mesh(geometry(walls),new T.MeshStandardMaterial({color:paper.back,side:T.DoubleSide,roughness:.9})));
-  body.add(new T.LineSegments(geometry(lines),new T.LineBasicMaterial({color:0x542f21,transparent:true,opacity:.25})));
+  body.add(new T.LineSegments(geometry(lines),new T.LineBasicMaterial({color:0x321f1a,transparent:true,opacity:.18})));
   body.matrixAutoUpdate=false;
-  return {body,piece:group.first,frame:pose(group.first),paths};
+  return {body,piece:group.first,frame:pose(group.first),paths,linesAtFold};
 }
 function softSurface(groups,settings,paper,table,detail) {
   const points=[],keys=new Map(),indices=[],coords=[];
@@ -102,19 +129,35 @@ export function createScene(host,events) {
   const canvas=renderer.domElement;
   canvas.setAttribute('aria-label','Mô hình giấy 3D');canvas.tabIndex=0;
   host.prepend(canvas);
+  const overlay=sceneOverlay(host.querySelector('#scene-ink'),canvas);
+  let mode='orbit',activeJoint='',hover='',panKey=false,inkPlane='',hitMeshes=[],ridges=[];
+  const folds=new T.Group();
   const scene=new T.Scene(),model=new T.Group(),marks=new T.Group(),clashes=new T.Group(),map=fibre();
-  const key=new T.DirectionalLight(0xfff0d8,2.45),fill=new T.HemisphereLight(0xf4f9ff,0xb8c6dc,1.6);
-  key.castShadow=true;key.shadow.mapSize.set(1536,1536);key.shadow.radius=4;key.shadow.bias=-.0002;key.shadow.normalBias=.22;
+  const key=new T.DirectionalLight(0xfff1df,2.5),fill=new T.HemisphereLight(0xf6faff,0xd1ddeb,1.1);
+  const rim=new T.DirectionalLight(0xd7eaff,.62);
+  rim.position.set(4,2,-1);
+  const bounce=new T.DirectionalLight(0xffefd7,.6);
+  bounce.position.set(-3,4,2);
+  key.castShadow=true;key.shadow.mapSize.set(1536,1536);key.shadow.radius=8;key.shadow.bias=-.0002;key.shadow.normalBias=.22;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
-  const floor=new T.Mesh(new T.PlaneGeometry(10000,10000),new T.ShadowMaterial({opacity:.17}));
+  const floor=new T.Mesh(new T.PlaneGeometry(10000,10000),new T.ShadowMaterial({opacity:.22,color:0x152a46}));
   floor.receiveShadow=true;
+  const shadow=document.createElement('canvas');
+  shadow.width=shadow.height=512;
+  const shadowMap=new T.CanvasTexture(shadow);
+  const contact=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({
+    color:0x182e4b,map:shadowMap,transparent:true,opacity:.38,depthWrite:false
+  }));
+  contact.visible=false;
+  scene.add(contact);
+  let staleShadow=true,autoFit=true;
   const axes=new T.AxesHelper(24);
-  scene.add(model,marks,clashes,key,key.target,fill,floor,axes);
+  scene.add(model,folds,marks,clashes,key,key.target,fill,rim,bounce,floor,axes);
   const perspective=new T.PerspectiveCamera(37,1,.1,50000);
   const ortho=new T.OrthographicCamera(-1,1,1,-1,.1,50000);
   let camera=perspective,controls,entries=[],state,settings,hidden=new Set(),selected='',warning=[],affected=[],gap=0,quality='auto';
   let fitAspect=1,size=200,center=new T.Vector3(),animation=0,active=false,soft=null,accum=0,raf=0,previous=0;
-  let samples=[],idle,interacting=false,auto=1,displayed=0,selectedMode='face',drag=null,down,angleTool=false;
+  let samples=[],idle,interacting=false,auto=1,displayed=0,selectedMode='face',drag=null,down;
   const ray=new T.Raycaster(),target=new T.Vector2(),pickPlane=new T.Plane();
   function schedule() {if(active&&!raf)raf=requestAnimationFrame(draw);}
   function resize() {
@@ -131,6 +174,7 @@ export function createScene(host,events) {
     const shadows=quality!=='eco'&&!(quality==='auto'&&interacting);
     renderer.shadowMap.enabled=shadows;
     key.castShadow=shadows;floor.visible=shadows&&host.dataset.bg!=='clear';
+    contact.visible=floor.visible&&!soft&&!gap;
     const ratio=Math.min(dpr,4096/Math.max(w,h));
     if(Math.abs(renderer.getPixelRatio()-ratio)>.01)renderer.setPixelRatio(ratio);
     if(canvas.width!==Math.floor(w*renderer.getPixelRatio())||canvas.height!==Math.floor(h*renderer.getPixelRatio()))
@@ -150,16 +194,17 @@ export function createScene(host,events) {
   }
   function bind() {
     controls?.dispose();controls=new T.OrbitControls(camera,canvas);
-    controls.enableDamping=true;controls.dampingFactor=.14;controls.minDistance=2;controls.maxDistance=16000;
+    controls.zoomToCursor=true;controls.enableDamping=true;controls.dampingFactor=.14;controls.minDistance=2;controls.maxDistance=16000;
     controls.maxZoom=80;controls.minZoom=.12;controls.target.copy(center);
     controls.addEventListener('change',schedule);
-    controls.addEventListener('start',interact);controls.addEventListener('end',interact);
+    controls.addEventListener('start',()=>{autoFit=false;interact();});controls.addEventListener('end',interact);
   }
   bind();
   function view(name='iso') {
+    autoFit=name==='iso';
     camera.zoom=1;
     controls.target.copy(center);
-    const direction=V(...vectors[name]).normalize();
+    const direction=typeof name==='string'?V(...vectors[name]).normalize():name.clone().normalize();
     camera.up.set(0,1,0);
     if(Math.abs(direction.y)>.999)camera.up.set(0,0,1);
     // Fit the actual silhouette to the usable viewport. The angle controls
@@ -184,17 +229,90 @@ export function createScene(host,events) {
     camera.lookAt(center);camera.updateProjectionMatrix();controls.update();schedule();
   }
   function layout() {
+    hitMeshes=[];
     const dir=entries.length?xyz(normal(...entries[0].frame)):new T.Vector3(0,0,1);
     if(dir.z<0)dir.negate();
     for(const [i,entry] of entries.entries()) {
       const {body,frame}=entry;
-      const offset=dir.clone().multiplyScalar((i-(entries.length-1)/2)*(settings.thickness+.04+gap));
+      // Only separate flat stacked layers. Tilting a panel must keep its hinge fixed.
+      const offset=dir.clone().multiplyScalar((i-(entries.length-1)/2)*gap);
+      const n=xyz(normal(...frame));
+      if(n.z<0)n.negate();
+      const flat=Math.abs(n.z)>.999999&&Math.abs(frame[2][2])<.00001;
+      if(flat)offset.addScaledVector(n,(i-(entries.length-1)/2)*(settings.thickness+.012));
       body.matrix.copy(matrix(frame,offset));body.matrixWorldNeedsUpdate=true;
       body.visible=!hidden.has(body.name);
-      const tint=warning.includes(body.name)?0x851210:affected.includes(body.name)?0x663500:selected===body.name?0x12574e:0;
+      if(body.visible)hitMeshes.push(body.children[0],body.children[1]);
+      const tint=warning.includes(body.name)?0x851210:affected.includes(body.name)?0x663500:selected===body.name?0x12453f:hover===body.name?0x232730:0;
       for(const mesh of body.children.slice(0,2))mesh.material.emissive.setHex(tint);
     }
+    for(const {ridge,entry} of ridges){
+      ridge.visible=entry.body.visible&&!gap;
+      ridge.matrix.copy(entry.body.matrix);ridge.matrixWorldNeedsUpdate=true;
+    }
     schedule();
+  }
+  function roundedEdges(){
+    dispose(folds);ridges=[];
+    const index=new Map(entries.map(e=>[e.body.name,e]));
+    const seen=new Map();
+    for(const j of joints(state)){
+      for(const {p,q,a,b} of j.segments){
+        for(const side of [p,q]){
+          const e=index.get(side.face);
+          if(!e)continue;
+          if(!seen.has(e))seen.set(e,new Set());
+          const used=seen.get(e);
+          if(used.has(j.uid)||used.size>=4)continue;
+          const len=Math.hypot(b[0]-a[0],b[1]-a[1]),dx=(b[0]-a[0])/len,dy=(b[1]-a[1])/len;
+          e.linesAtFold[used.size].set(dy,-dx,b[1]*dx-b[0]*dy,Math.sin(j.angle*Math.PI/360));
+          used.add(j.uid);
+        }
+        const entry=index.get(p.face);
+        if(!entry||!j.angle)continue;
+        const u=V(...a,0),v=V(...b,0),delta=v.clone().sub(u);
+        const radius=Math.min(.48,settings.thickness*.65+size*.00065);
+        const edge=new T.Mesh(new T.CylinderGeometry(radius,radius,delta.length(),8),
+          new T.MeshStandardMaterial({color:state.paper.front,roughness:.85}));
+        edge.position.copy(u).lerp(v,.5);
+        edge.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize());
+        const ridge=new T.Group();ridge.matrixAutoUpdate=false;ridge.add(edge);
+        folds.add(ridge);ridges.push({ridge,entry});
+      }
+    }
+  }
+  // Blur the projected paper silhouette with stronger contact at low edges.
+  // Rebuild only when geometry changes, never on a camera orbit.
+  function contactShadow(){
+    const ctx=shadow.getContext('2d'),bounds=new T.Box3().setFromObject(model,true);
+    if(bounds.isEmpty())return;
+    const center=bounds.getCenter(new T.Vector3()),extent=bounds.getSize(new T.Vector3());
+    const span=Math.max(12,extent.x,extent.y)*1.38,k=512/span;
+    contact.scale.set(span,span,1);
+    contact.position.set(center.x,center.y,bounds.min.z-.48);
+    ctx.clearRect(0,0,512,512);
+    const point=new T.Vector3();
+    for(const entry of entries){
+      if(!entry.body.visible)continue;
+      const silhouette=new Path2D(),base=new Path2D();
+      for(const ring of entry.paths.flat()){
+        let prev;
+        for(let i=0;i<=ring.length;i++){
+          const p=ring[i%ring.length];
+          point.set(p[0],-p[1],0).applyMatrix4(entry.body.matrix);
+          const x=256+(point.x-center.x)*k,y=256-(point.y-center.y)*k;
+          if(i===0)silhouette.moveTo(x,y);else silhouette.lineTo(x,y);
+          if(point.z-bounds.min.z<span*.022){
+            if(prev)base.lineTo(x,y);else base.moveTo(x,y);
+            prev=true;
+          }else prev=false;
+        }
+      }
+      ctx.filter='blur(15px)';ctx.globalAlpha=.42;ctx.fill(silhouette,'evenodd');
+      ctx.filter='blur(5px)';ctx.lineWidth=7;ctx.globalAlpha=.8;ctx.stroke(base);
+    }
+    ctx.globalAlpha=1;ctx.filter='none';
+    shadowMap.needsUpdate=true;staleShadow=false;
   }
   function frameModel(reset) {
     model.updateMatrixWorld(true);
@@ -202,9 +320,11 @@ export function createScene(host,events) {
     if(b.isEmpty())return;
     const next=b.getCenter(new T.Vector3()),span=b.getSize(new T.Vector3());
     size=Math.max(30,span.x,span.y,span.z);
-    if(reset){center.copy(next);resize();view();}
+    const recenter=reset||autoFit;
+    center.copy(next);staleShadow=true;
+    if(recenter){resize();view();}
     floor.position.z=b.min.z-.65;
-    key.position.copy(next).add(V(-.57,-.55,1.8).multiplyScalar(size));
+    key.position.copy(next).add(V(-.85,-.69,1.95).multiplyScalar(size));
     key.target.position.copy(next);
     Object.assign(key.shadow.camera,{left:-size,right:size,top:size,bottom:-size,near:.1,far:size*5});
     key.shadow.camera.updateProjectionMatrix();
@@ -213,14 +333,14 @@ export function createScene(host,events) {
   }
   function stopSoft() {
     if(soft){scene.remove(soft.mesh);soft.mesh.geometry.dispose();soft.mesh.material.dispose();soft=null;}
-    model.visible=true;accum=0;
+    model.visible=folds.visible=true;accum=0;
   }
   function set(snapshot,options,reset=true) {
     animation++;stopSoft();dispose(marks);dispose(clashes);dispose(model);
     state=snapshot;settings=options;warning=[];
     entries=faceGroups(snapshot.pieces).map(g=>makeMesh(g,state.paper,settings,map));
     for(const e of entries)model.add(e.body);
-    layout();frameModel(reset);
+    overlay.waste([]);hover='';roundedEdges();layout();frameModel(reset);
   }
   function folding(before,op,reset=false) {
     const assembly=hinge(before,op);
@@ -230,13 +350,33 @@ export function createScene(host,events) {
       layout();interact('edit');
     };
   }
+  function rotateJoint(rotation,n){
+    staleShadow=true;
+    for(const e of entries)e.frame=rotation.frame(e.piece,n);
+    layout();interact('edit');
+  }
+  function restore(){
+    animation++;
+    staleShadow=true;
+    for(const e of entries)e.frame=pose(e.piece);
+    layout();
+  }
   function animate(before,op,after,reverse) {
-    const update=folding(before,op,true),start=performance.now(),id=++animation;
+    let update;
+    if(op.type==='refold'){
+      const rotation=prepareTurn(before,op.foldUid);
+      set(before,settings,false);
+      update=t=>rotateJoint(rotation,rotation.joint.angle+(op.angle-rotation.joint.angle)*t);
+    }else{
+      const rotate=folding(before,op,false);
+      update=t=>rotate(signedAngle(op)*t);
+    }
+    const start=performance.now(),id=++animation;
     function tick(now) {
       if(!active||id!==animation)return;
       const t=Math.min(1,(now-start)/720),u=t*t*(3-2*t);
-      update(signedAngle(op)*(reverse?1-u:u));
-      if(t<1)requestAnimationFrame(tick);else set(after,settings,true);
+      update(reverse?1-u:u);
+      if(t<1)requestAnimationFrame(tick);else set(after,settings,false);
     }
     requestAnimationFrame(tick);
   }
@@ -251,7 +391,10 @@ export function createScene(host,events) {
       g.computeVertexNormals();g.computeBoundingSphere();schedule();
     }
     if(controls.update())schedule();
+    contact.visible=floor.visible&&!soft&&!gap&&!interacting;
+    if(staleShadow&&contact.visible)contactShadow();
     renderer.render(scene,camera);
+    overlay.paint(camera,entries,state,soft?'soft':mode,selected,hover,activeJoint,events.angle());
     if(dt>0&&dt<200)samples.push(dt);
     if(samples.length>100)samples.shift();
     if(samples.length&&now-displayed>350){
@@ -266,20 +409,103 @@ export function createScene(host,events) {
       displayed=now;
     }
   }
-  function hit(event) {
+  function aim(event) {
     const b=canvas.getBoundingClientRect();
     target.set(2*(event.clientX-b.left)/b.width-1,1-2*(event.clientY-b.top)/b.height);
     ray.setFromCamera(target,camera);
-    const meshes=soft?[soft.mesh]:entries.flatMap(e=>e.body.visible?e.body.children.slice(0,2):[]);
+  }
+  function hit(event) {
+    aim(event);
+    const meshes=soft?[soft.mesh]:hitMeshes;
     return ray.intersectObjects(meshes,false)[0];
   }
+  // Lock a stroke to one physical plane until pointer release. Undo the
+  // display offset before entering the same millimetre space as the SVG.
+  function drawingPlane(entry,event){
+    const inv=entry.body.matrix.clone().invert();
+    const plane=new T.Plane(new T.Vector3(0,0,1),0).applyMatrix4(entry.body.matrix);
+    function read(e){
+      aim(e);
+      if(Math.abs(ray.ray.direction.dot(plane.normal))<.035)return null;
+      const point=ray.ray.intersectPlane(plane,new T.Vector3());
+      if(!point)return null;
+      point.applyMatrix4(inv);
+      return applyMatrix(entry.piece.matrix,[point.x,-point.y]);
+    }
+    const p=read(event),q=read({clientX:event.clientX+1,clientY:event.clientY});
+    if(!p||!q)return null;
+    return {read,last:p,scale:Math.hypot(p[0]-q[0],p[1]-q[1])};
+  }
+  function drawInput(type,e){
+    const {read,last,scale}=drag.pen,point=read(e)||last;
+    if(drag.crease){
+      const {start,id}=drag.crease;
+      drag.pen.last=point;
+      const done=type==='up'||type==='cancel';
+      overlay.ink(done?[]:[[start,point]],id);schedule();
+      if(type==='up'&&Math.hypot(start[0]-point[0],start[1]-point[1])>scale*6)events.crease(start,point);
+      return;
+    }
+    const samples=(e.getCoalescedEvents?.()||[]).map(read).filter(Boolean);
+    drag.pen.last=point;
+    events.draw(type,e,point,samples,scale);
+  }
+  function capture(e){
+    controls.enabled=false;
+    if(e.isTrusted)canvas.setPointerCapture(e.pointerId);
+    e.stopImmediatePropagation();
+  }
+  window.addEventListener('keydown',e=>{
+    if(!active||e.target.matches('input,textarea,select')||document.querySelector('dialog[open]'))return;
+    if(e.code==='Space'&&(canvas.matches(':hover')||e.target===canvas)){
+      e.preventDefault();e.stopImmediatePropagation();panKey=true;controls.mouseButtons.LEFT=T.MOUSE.PAN;
+    }
+    if(e.key==='Escape'&&drag){overlay.ink([],'');release();schedule();}
+  },true);
+  function endPan(){panKey=false;controls.mouseButtons.LEFT=T.MOUSE.ROTATE;}
+  window.addEventListener('keyup',e=>{if(e.code==='Space')endPan();});
+  window.addEventListener('blur',endPan);
+  canvas.addEventListener('dblclick',e=>{
+    if(mode==='draw'||soft||events.pending())return;
+    const hitInfo=hit(e);if(!hitInfo)return;
+    const entry=entries.find(o=>o.body.name===hitInfo.object.userData.face);
+    const n=xyz(normal(...entry.frame));
+    if(n.dot(camera.position.clone().sub(hitInfo.point))<0)n.negate();
+    view(n);
+    const centerFace=new T.Box3().setFromObject(entry.body,true).getCenter(new T.Vector3());
+    camera.position.add(centerFace.clone().sub(controls.target));controls.target.copy(centerFace);controls.update();schedule();
+  });
+  canvas.addEventListener('pointerleave',()=>{hover='';layout();});
   canvas.addEventListener('pointerdown',e=>{
     down=[e.clientX,e.clientY];interact();
+    if(e.button!==0||panKey||!e.isPrimary)return;
     const h=hit(e);
-    if(!h||e.button!==0)return;
-    if(soft||angleTool) {
-      controls.enabled=false;canvas.setPointerCapture(e.pointerId);
-      e.stopImmediatePropagation();
+    if(!soft&&mode==='joint'){
+      const uid=overlay.pick(e);
+      if(uid&&events.joint(uid)){
+        capture(e);drag={angle:events.angle()};return;
+      }
+      if(!h||events.pending()){down=null;return;}
+      const id=h.object.userData.face;
+      const entry=entries.find(v=>v.body.name===id);
+      const pen=drawingPlane(entry,e);
+      if(!pen)return;
+      capture(e);events.pick(id);
+      drag={pen,crease:{start:pen.last,id}};return;
+    }
+    if(!soft&&mode==='draw'){
+      const id=events.pending()?inkPlane:h?.object.userData.face;
+      const entry=entries.find(v=>v.body.name===id);
+      if(!entry){down=null;return;}
+      const pen=drawingPlane(entry,e);
+      if(!pen){events.error(new Error('Hãy xoay mặt giấy về phía bạn để vẽ.'));down=null;return;}
+      capture(e);canvas.focus({preventScroll:true});
+      if(!events.pending())events.pick(id);
+      drag={pen};drawInput('down',e);return;
+    }
+    if(!h)return;
+    if(soft||mode==='select'){
+      capture(e);
       if(soft) {
         const ids=[h.face.a,h.face.b,h.face.c];
         const vertex=i=>new T.Vector3().fromBufferAttribute(soft.geometry.attributes.position,i);
@@ -288,12 +514,20 @@ export function createScene(host,events) {
         pickPlane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(new T.Vector3()),h.point);
         drag={index,pin:e.shiftKey||soft.sim.pins.has(index)};
         soft.sim.pin(index,h.point.toArray());
-      } else drag={angle:events.angle()};
+      } else drag={select:true};
     }
   },true);
   canvas.addEventListener('pointermove',e=>{
     if(e.buttons)interact(drag?'edit':'rotate');
-    if(!drag)return;
+    if(!drag){
+      if(!e.buttons&&!soft){
+        const id=hit(e)?.object.userData.face||'';
+        if(id!==hover){hover=id;layout();}
+        if(mode==='joint')canvas.style.cursor=overlay.pick(e)?'ns-resize':'grab';
+      }
+      return;
+    }
+    if(drag.pen){drawInput('move',e);return;}
     if(soft) {
       hit(e);const point=ray.ray.intersectPlane(pickPlane,new T.Vector3());
       if(point)soft.sim.pin(drag.index,point.toArray());
@@ -303,9 +537,15 @@ export function createScene(host,events) {
     if(soft&&drag&&!drag.pin)soft.sim.pin(drag.index,null);
     controls.enabled=true;drag=null;
   }
-  canvas.addEventListener('pointercancel',release);
+  canvas.addEventListener('pointercancel',e=>{
+    if(drag?.pen)drawInput('cancel',e);
+    if(drag?.angle!==undefined)events.cancel();
+    release();
+  });
   canvas.addEventListener('pointerup',e=>{
-    if(drag||soft||!down||e.button!==0||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4)return release();
+    if(drag?.pen){drawInput('up',e);return release();}
+    if(drag?.select)release();
+    if(drag||panKey||soft||!down||e.button!==0||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4)return release();
     const h=hit(e);dispose(marks);
     if(!h)return events.pick('');
     const id=h.object.userData.face,entry=entries.find(v=>v.body.name===id);
@@ -332,7 +572,9 @@ export function createScene(host,events) {
   });
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();events.lost();});
   return {
-    set,view,animate,folding,
+    set,view,animate,folding,restore,rotateJoint,
+    ink(lines,id){inkPlane=id;overlay.ink(lines,id);schedule();},
+    waste(rings){overlay.waste(rings);schedule();},
     contacts(tris){
       dispose(clashes);
       if(tris.length) {
@@ -344,11 +586,14 @@ export function createScene(host,events) {
     },
     show(on){active=on;if(on){resize();schedule();}else{animation++;stopSoft();}},
     options(o) {
+      mode=o.mode;activeJoint=o.joint;
+      canvas.style.cursor=mode==='draw'?'crosshair':mode==='select'?'pointer':'grab';
+      if(hidden.size!==o.hidden.size||[...hidden].some(id=>!o.hidden.has(id))||gap!==o.gap)staleShadow=true;
       hidden=new Set(o.hidden);selected=o.selected;warning=o.warning;affected=o.affected;gap=o.gap;
-      quality=o.quality;axes.visible=o.axes;selectedMode=o.pick;angleTool=o.angleTool;
+      quality=o.quality;axes.visible=o.axes;selectedMode=o.pick;
       host.dataset.bg=o.bg;
       const next=o.ortho?ortho:perspective;
-      if(camera!==next){next.position.copy(camera.position);next.up.copy(camera.up);camera=next;bind();view();}
+      if(camera!==next){next.position.copy(camera.position);next.up.copy(camera.up);camera=next;bind();view(next.position.clone().sub(center));}
       resize();layout();
     },
     soften(on,detail) {
@@ -356,7 +601,7 @@ export function createScene(host,events) {
       if(on) {
         soft=softSurface(faceGroups(state.pieces),settings,state.paper,floor.position.z-size*.26,detail);
         floor.position.z-=size*.26;
-        model.visible=false;scene.add(soft.mesh);
+        model.visible=folds.visible=false;scene.add(soft.mesh);
       } else frameModel(false);
       schedule();
     },
@@ -375,7 +620,20 @@ export function createScene(host,events) {
       product.updateMatrixWorld(true);
       return new Blob([await new T.GLTFExporter().parseAsync(product,{binary:true})],{type:'model/gltf-binary'});
     },
-    capture() {renderer.render(scene,camera);return new Promise(resolve=>canvas.toBlob(resolve));},
-    dispose(){active=false;stopSoft();observer.disconnect();clearTimeout(idle);controls.dispose();dispose(scene);map.dispose();renderer.dispose();canvas.remove();}
+    capture() {
+      const saved={selected,hover,warning,affected,gap,axes:axes.visible};
+      try {
+        selected=hover='';warning=[];affected=[];gap=0;
+        axes.visible=marks.visible=clashes.visible=false;
+        layout();renderer.render(scene,camera);
+        // toBlob snapshots the drawing buffer before returning to the editor.
+        return new Promise(resolve=>canvas.toBlob(resolve));
+      } finally {
+        ({selected,hover,warning,affected,gap}=saved);
+        axes.visible=saved.axes;marks.visible=clashes.visible=true;
+        layout();
+      }
+    },
+    dispose(){active=false;stopSoft();observer.disconnect();clearTimeout(idle);controls.dispose();dispose(scene);map.dispose();shadowMap.dispose();renderer.dispose();canvas.remove();}
   };
 }

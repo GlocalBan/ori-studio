@@ -1,3 +1,5 @@
+import {faceGroups,faceContours} from './profiles.js';
+import {boolean as poly} from './vendor-kernel.js';
 import {processImage} from './trace.js';
 import {sweep,collisions} from './contact.js';
 import {compileData} from './cache.js';
@@ -10,10 +12,20 @@ export function runTask(type,data) {
     case 'compile': return compileData(data);
     case 'image': return processImage(data);
     case 'plan': return planSilhouette(data.mask,data.options);
+    case 'preview':
     case 'apply': {
       const snapshot=applyOperation(data.state,data.op);
       const parts=connectedParts(snapshot.pieces);
-      return {snapshot,parts};
+      if(type==='apply')return {snapshot,parts};
+      const remaining=new Map(faceGroups(snapshot.pieces).map(g=>[g.id,g.parts]));
+      const loss=[];
+      for(const {id,parts:before} of faceGroups(data.state.pieces)){
+        const after=remaining.get(id);
+        const outline=faceContours(before);
+        const removed=after?poly.difference(outline,faceContours(after)):outline;
+        for(const rings of removed)loss.push({id,rings});
+      }
+      return {snapshot,parts,loss};
     }
     default: throw new Error('Tác vụ không hỗ trợ.');
   }

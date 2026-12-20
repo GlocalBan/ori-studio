@@ -5,7 +5,7 @@ import {applyMatrix,bounds,pathData} from './geometry.js';
 import {signedAngle} from './space.js';
 import {listLessons,saveLesson} from './storage.js';
 const $=id=>document.getElementById(id);
-const kinds={fold:'Gấp nếp',unfold:'Mở giấy',region:'Vùng kín',slit:'Đường cắt',cut:'Khoét hình',profile:'Đường bao'};
+const kinds={refold:'Chỉnh nếp',fold:'Gấp nếp',unfold:'Mở giấy',region:'Vùng kín',slit:'Đường cắt',cut:'Khoét hình',profile:'Đường bao'};
 export function revisionEditor(api) {
   const dialog=$('history-dialog'),list=$('rev-list'),fields=$('rev-fields'),message=$('rev-message');
   let restored=false,draft,selected,baseline,version,drag,stamp,request=0,compared,localOps=[],latest;
@@ -77,6 +77,8 @@ export function revisionEditor(api) {
       number('Góc gấp (°)',signedAngle(op),v=>{op.angle=v;op.kind=v<0?'mountain':'valley';},-180,180);
       action(grid,'Đổi phía gấp',()=>{op.side*=-1;validate();});
       for(const k of ['a','b'])for(let i=0;i<2;i++)number(k.toUpperCase()+' · '+'XY'[i],op[k][i],v=>op[k][i]=v);
+    } else if(op.type==='refold') {
+      number('Góc đích (°)',op.angle,v=>op.angle=v,-180,180);
     } else if(op.type!=='unfold') {
       if(op.type==='slit')number('Khe (mm)',op.width,v=>op.width=v,.1,10);
       const pts=op.points||op.polygon||op.regions.flat(2);

@@ -67,10 +67,108 @@ with sync_playwright() as w:
         p.keyboard.press('Escape')
         p.wait_for_selector('#file-menu',state='hidden')
         print('PASS resizable panels, compact tools, timeline, mat and file menu')
+        new()
+        p.click('#fold-v')
+        p.click('#fold-h')
+        p.mouse.move(*pt(30,30))
+        p.wait_for_selector('#stack-info:visible')
+        assert '4 lớp' in p.inner_text('#stack-info')
+        p.click('#stack-btn')
+        p.click('#spread')
+        assert p.locator('#editor [data-layer]').count()==4
+        shot('layers')
+        p.click('#stack-close')
+        p.click('[data-tool=ellipse]')
+        drag([25,25],[55,55])
+        p.wait_for_selector('#editor [data-waste]')
+        assert p.locator('#editor [data-waste]').count()==4
+        shot('layers-cut')
+        p.click('#shape-apply')
+        p.wait_for_selector('.timeline-step:nth-child(4)')
+        p.click('#open-x')
+        assert p.input_value('#scrubber')=='3'
+        assert p.input_value('#joint-list')=='step-0'
+        p.keyboard.press('Escape')
+        assert p.input_value('#scrubber')=='3'
+        p.click('#open-x')
+        p.click('#joint-apply')
+        p.wait_for_selector('.timeline-step:nth-child(5)')
+        assert p.inner_text('#stack-count')=='2 lớp'
+        p.click('#open-y')
+        p.click('#joint-apply')
+        p.wait_for_selector('.timeline-step:nth-child(6)')
+        assert p.inner_text('#stack-count')=='1 lớp'
+        assert p.locator('#open-x').is_disabled() and p.locator('#open-y').is_disabled()
+        lesson=json.loads(download('#export-btn'))
+        assert [op['foldUid'] for op in lesson['operations'][-2:]]==['step-0','step-1']
+        p.click('#undo-btn')
+        assert p.inner_text('#stack-count')=='2 lớp'
+        p.click('#redo-btn')
+        assert p.inner_text('#stack-count')=='1 lớp'
+        print('PASS stack inspection, material masks, both opening directions, undo and redo')
+        new()
+        p.click('#mode-space')
+        canvas=p.locator('#space-wrap canvas')
+        canvas.wait_for()
+        assert canvas.bounding_box()['width']>1.75*board.bounding_box()['width']
+        p.click('[data-tool=rect]')
+        p.wait_for_timeout(400)
+        r=canvas.bounding_box()
+        x,y=r['x']+r['width']/2,r['y']+r['height']/2
+        p.mouse.move(x-45,y-32)
+        p.mouse.down()
+        p.mouse.move(x+25,y+55,steps=12)
+        p.mouse.up()
+        p.wait_for_selector('#editor [data-waste]')
+        assert p.locator('#scene-ink [data-pen]').count()==1
+        assert p.input_value('#scrubber')=='0'
+        shot('direct-cut')
+        p.click('#scene-apply')
+        p.wait_for_selector('.timeline-step:nth-child(2)')
+        cut=json.loads(download('#export-btn'))['operations'][0]
+        assert cut['type']=='profile' and cut['plane']=='p'
+        new()
+        p.click('[data-mode=joint]')
+        r=canvas.bounding_box()
+        x,y=r['x']+r['width']/2,r['y']+r['height']/2
+        p.mouse.move(x,y-70)
+        p.mouse.down()
+        p.mouse.move(x,y+60,steps=8)
+        p.mouse.up()
+        p.fill('#bend-value','55')
+        p.click('#bend-side')
+        assert p.input_value('#scrubber')=='0'
+        p.click('#bend-apply')
+        p.wait_for_selector('.timeline-step:nth-child(2)')
+        fold=json.loads(download('#export-btn'))['operations'][0]
+        assert fold['type']=='fold' and fold['angle']==55 and fold['side']==1
+        print('PASS new 3D crease, side flip, preview and apply')
+        new()
+        p.click('#mode-flat')
+        assert abs(board.bounding_box()['width']-initial['width'])<2
+        print('PASS direct 3D cut, shared 2D preview and per-view split')
         p.click('#library-btn')
         p.click('text=Mở 3D')
         p.wait_for_selector('#space-wrap canvas')
         shot('lantern')
+        p.click('[data-mode=joint]')
+        handle=p.locator('[data-hinge="step-2"] circle')
+        handle.wait_for()
+        r=handle.bounding_box()
+        x,y=r['x']+r['width']/2,r['y']+r['height']/2
+        p.mouse.move(x,y)
+        p.mouse.down()
+        p.mouse.move(x,y-55,steps=8)
+        p.mouse.up()
+        assert p.input_value('#bend-list')=='step-2'
+        assert float(p.input_value('#bend-value'))!=-96
+        assert p.input_value('#scrubber')=='6'
+        p.keyboard.press('Escape')
+        assert float(p.input_value('#bend-value'))==-96
+        p.select_option('#bend-list','step-5')
+        shot('hinges')
+        p.click('[data-mode=orbit]')
+        print('PASS select, drag and cancel an older 3D crease')
         assert p.locator('#layer-list>div').count()==6
         p.click('#scene-options')
         p.check('#show-metrics')
@@ -91,6 +189,8 @@ with sync_playwright() as w:
         p.wait_for_selector('#bend-apply:disabled')
         lesson=json.loads(download('#export-btn'))
         assert lesson['schemaVersion']==2 and lesson['operations'][-1]['angle']==45
+        assert len(lesson['operations'])==7 and lesson['operations'][-1]['type']=='refold'
+        assert lesson['operations'][-1]['foldUid']=='step-5'
         p.click('#play-mode')
         p.click('#next-btn')
         p.click('#next-btn')
@@ -169,7 +269,7 @@ with sync_playwright() as w:
         sheet=p.locator('#editor g[filter]>path').first
         product=p.locator('#preview g[filter]>path').first
         color=product.get_attribute('fill')
-        assert sheet.get_attribute('fill')=='#fffef9'
+        assert sheet.get_attribute('fill')=='#fffdf5'
         p.click('#drawing-view')
         assert sheet.get_attribute('fill')==color
         p.click('#drawing-view')

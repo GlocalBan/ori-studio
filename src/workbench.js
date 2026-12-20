@@ -1,6 +1,7 @@
-import {area,applyMatrix,pathData} from './geometry.js';
+import {joints,prepareTurn} from './joints.js';
+import {area} from './geometry.js';
 import {compute} from './tasks.js';
-import {signedAngle,faceId,projected} from './space.js';
+import {faceId,projected} from './space.js';
 import {params,material} from './cloth.js';
 
 const $=id=>document.getElementById(id);
@@ -10,11 +11,12 @@ const stops=[-180,-135,-120,-90,-60,-45,-30,-15,0,15,30,45,60,90,120,135,180];
 
 export function workbench(api) {
   let enabled=false,scene,model,token=0,documentId,ids=[],plane='',projectionCache,options=material('origami');
-  let affected=[],warning=[],alert='',selected='',angleMode=false,adjust,angle,session,lastTime=0,showingDraft=false;
+  let affected=[],warning=[],alert='',selected='',angleMode=false,angle,lastTime=0,showingDraft=false;
   const hidden=new Set(),locked=new Set(),included=new Set();
+  let mode='orbit',current,choices=[],joint=null,turning=false,picking=false,rotation,angleTimer,creating=null;
   function settings() {
     return {hidden,selected,warning,affected,quality:value('quality'),bg:value('scene-bg'),ortho:checked('orthographic'),axes:checked('show-axes'),
-      gap:+value('layer-gap'),pick:value('pick-mode'),angleTool:angleMode};
+      gap:+value('layer-gap'),pick:value('pick-mode'),mode:creating?'orbit':mode,joint:joint?.uid};
   }
   function update(){
     if(enabled&&model)scene.options(settings());
@@ -23,7 +25,7 @@ export function workbench(api) {
   function hint(text='') {
     $('space-hint').classList.toggle('danger',!!alert);
     $('space-hint').textContent=[alert,text].filter(Boolean).join(' · ')||
-      (checked('soft-mode')?'Kéo để uốn · Shift + bấm để ghim':angleMode?'Kéo giấy lên xuống để chỉnh góc':'Kéo để xoay · Chọn một mặt để đặt bàn cắt');
+      (checked('soft-mode')?'Kéo để uốn · Shift + bấm để ghim':creating?'Nếp mới · Chỉnh góc hoặc đổi phía rồi áp dụng':mode==='joint'?'Kéo trên mặt để tạo nếp · Kéo nút tròn để đổi góc':mode==='draw'?'Kéo trên mặt giấy để vẽ · Esc để hủy':mode==='select'?'Bấm chọn mặt · Nhấp đúp để nhìn thẳng':'Kéo để xoay · Cuộn để thu phóng · Home để căn lại');
   }
   function stats({fps,p95,triangles,faces,mb,frames}) {
     $('metrics').dataset.frames=frames;
@@ -46,9 +48,11 @@ export function workbench(api) {
   $('paper-type').onchange=()=>{options=material(value('paper-type'));fields();refresh();};
   $('material-save').onclick=()=>api.material({...options});
   function choose(id,text='') {
-    selected=plane=id;projectionCache=null;highlightCache=null;
+    if(plane!==id&&api.pending())return hint('Hãy hoàn tất hoặc hủy nét vẽ trước khi đổi mặt.');
+    if(turning)cancelTurn();
+    selected=plane=id;projectionCache=null;
     $('work-plane').value=id;
-    update();api.redraw();
+    update();api.redraw();buildLayers();
     hint(id?'Mặt '+(ids.indexOf(id)+1)+(text?' · '+text:''):'');
   }
   $('work-plane').onchange=()=>choose(value('work-plane'));
@@ -64,7 +68,7 @@ export function workbench(api) {
       const target=document.createElement('input');target.type='checkbox';target.checked=included.has(id);
       target.hidden=value('layer-mode')!=='checked';target.setAttribute('aria-label','Cắt '+name);
       target.onchange=()=>{if(target.checked)included.add(id);else included.delete(id);api.redraw();};
-      const button=document.createElement('button');button.textContent=name;button.onclick=()=>choose(id);
+      const button=document.createElement('button');button.textContent=name;button.setAttribute("aria-pressed",String(plane===id));button.onclick=()=>choose(id);
       row.append(target,button);
       for(const [set,on,off] of [[hidden,'Hiện','Ẩn'],[locked,'Mở','Khóa']]) {
         const toggle=document.createElement('button');
@@ -107,44 +111,138 @@ export function workbench(api) {
       hint();update();
     }).catch(e=>{if(current===token)hint(e.message);});
   }
-  function setAngle(n) {
-    angle=n;$('bend-slider').value=n;$('bend-value').value=n;
+  function setMode(value){
+    mode=value;angleMode=value==='joint';
+    for(const b of document.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
+    $('bend-drag').setAttribute('aria-pressed',String(angleMode));
+    update();hint();
   }
-  function changeAngle(n,snap=true) {
+  function setAngle(n){
+    angle=n;
+    for(const id of ['bend-slider','bend-value','joint-angle','joint-slider'])$(id).value=n;
+    $('bend-apply').disabled=$('joint-apply').disabled=creating?n===0:!joint||n===joint.angle;
+  }
+  function mark(bad=''){
+    api.mark(joint&&(turning||picking||angleMode)?joint.uid:'',picking,bad);
+    $('pick-joint').setAttribute('aria-pressed',String(picking));
+    if(picking||turning)$('tool-hint').textContent='Chọn nếp, chỉnh góc rồi bấm Áp dụng. Esc để hủy.';
+  }
+  function cancelTurn(){
+    clearTimeout(angleTimer);token++;turning=picking=false;rotation=null;
+    $('joint-tools').hidden=true;
+    if(creating){creating=null;scene.set(current,options,false);}
+    if(joint)setAngle(joint.angle);
+    alert='';warning=[];mark();
+    if(enabled&&scene){scene.restore();scene.contacts([]);update();hint();}
+    api.previewJoint(null);api.hint();
+  }
+  function selectJoint(uid,quick=false){
+    if(api.read().learning||api.pending()||checked('soft-mode'))return false;
+    const next=choices.find(j=>j.uid===uid);
+    if(!next)return false;
+    if(turning)cancelTurn();
+    joint=next;rotation=null;
+    for(const id of ['joint-list','bend-list'])$(id).value=uid;
+    setAngle(joint.angle);
+    if(quick){picking=true;$('joint-tools').hidden=false;}
+    mark();update();
+    return true;
+  }
+  function createCrease(a,b,side=-1,n){
+    if(api.read().learning||api.pending()||checked('soft-mode'))return;
+    const value=Number($('new-angle').value);
+    n??=value>0&&$('fold-kind').value==='mountain'?-value:value;
+    try{
+      const op={type:'fold',a,b,side,angle:n,kind:n<0?'mountain':'valley',...layerInfo(true)};
+      const rotate=scene.folding(current,op,false);
+      creating={op,rotate};turning=true;
+      syncJoints(current,false);update();changeAngle(n,false);hint();
+    }catch(e){api.error(e);}
+  }
+  $('bend-side').onclick=()=>{
+    if(creating){
+      const {a,b,side}=creating.op;
+      createCrease(a,b,-side,angle);
+    }
+  };
+  function changeAngle(n,snap=true){
     if(n===undefined)return angle;
-    if(!session||!enabled)return;
+    if((!joint&&!creating)||!Number.isFinite(n)||api.read().learning||checked('soft-mode')||api.pending())return;
     n=Math.min(180,Math.max(-180,Math.round(n*10)/10));
     if(snap)n=stops.find(v=>Math.abs(v-n)<1.6)??n;
     try{
-      if(!adjust) {
-        $('soft-mode').checked=false;
-        adjust=scene.folding(session.before,session.op);
+      if(creating){
+        setAngle(n);creating.rotate(n);creating.op.angle=n;
+        creating.op.kind=n<0?'mountain':'valley';
+        clearTimeout(angleTimer);token++;
+        angleTimer=setTimeout(()=>{if(creating)detect(current,creating.op);},120);
+        return;
       }
-      setAngle(n);adjust(n);
-      $('bend-apply').disabled=n===signedAngle(session.op);
-      const ref=session;
-      clearTimeout(session.timer);
-      session.timer=setTimeout(()=>{if(session===ref)detect(ref.before,{...ref.op,angle:n});},120);
-    }catch(e){api.error(e);}
+      rotation??=prepareTurn(current,joint.uid);
+      turning=true;setAngle(n);mark();
+      if(enabled)scene.rotateJoint(rotation,n);
+      else api.previewJoint({type:'refold',foldUid:joint.uid,angle:n});
+      clearTimeout(angleTimer);token++;
+      if(enabled)angleTimer=setTimeout(()=>detect(current,{type:'refold',foldUid:joint.uid,angle:n}),120);
+    }catch(e){mark(e.blocker);api.error(e);}
   }
-  function disableAngle() {
-    angleMode=false;adjust=null;session=null;
-    $('bend-drag').setAttribute('aria-pressed','false');
-    $('bend-apply').disabled=true;$('space-angle').hidden=true;
+  function openJoint(direction){
+    const match=choices.findLast(j=>j.angle&&(!direction||j.direction===direction));
+    if(!match){api.error(new Error('Không còn nếp phù hợp để mở.'));return;}
+    if(selectJoint(match.uid,true)){if(enabled)setMode('joint');changeAngle(0);}
+  }
+  function changeChoice(uid){
+    const quick=picking;
+    if(selectJoint(uid,quick)&&quick&&joint.angle)changeAngle(0);
+  }
+  async function applyAngle(){
+    if(creating)return api.commit(creating.op);
+    if(!turning||angle===joint.angle)return;
+    const op={type:'refold',foldUid:joint.uid,angle,note:(angle?'Chỉnh':'Mở')+' nếp ở bước '+joint.step+' đến '+angle+'°.'};
+    await api.commit(op);
+  }
+  $('open-x').onclick=()=>openJoint('x');
+  $('open-y').onclick=()=>openJoint('y');
+  $('pick-joint').onclick=()=>{
+    if(picking)return cancelTurn();
+    if(choices.length){if(enabled)setMode('joint');selectJoint(joint?.uid||choices.at(-1).uid,true);}
+  };
+  $('joint-list').onchange=e=>changeChoice(e.target.value);
+  $('bend-list').onchange=e=>changeChoice(e.target.value);
+  $('joint-slider').oninput=e=>changeAngle(e.target.valueAsNumber);
+  $('joint-angle').oninput=e=>{if(e.target.checkValidity())changeAngle(e.target.valueAsNumber,false);};
+  $('joint-apply').onclick=applyAngle;
+  $('joint-cancel').onclick=cancelTurn;
+  function syncJoints(state,learning){
+    if(state!==current){
+      clearTimeout(angleTimer);rotation=null;creating=null;turning=picking=false;$('joint-tools').hidden=true;
+      current=state;choices=joints(state).filter(j=>j.segments.length);
+      const op=api.read().lesson.operations[api.read().lesson.cursor-1];
+      joint=choices.find(j=>j.uid===op?.foldUid)||choices.at(-1);
+      for(const id of ['joint-list','bend-list']){
+        $(id).replaceChildren(...choices.map(j=>new Option('Nếp '+j.step+' · '+j.angle+'°',j.uid)));
+        if(joint)$(id).value=joint.uid;
+      }
+      if(joint)setAngle(joint.angle);
+      mark();
+    }
+    const busy=learning||checked('soft-mode')||api.pending();
+    for(const dir of ['x','y'])$('open-'+dir).disabled=busy||!choices.some(j=>j.angle&&j.direction===dir);
+    $('pick-joint').disabled=busy||!choices.length;
+    $('scene-tools').hidden=checked('soft-mode')||learning;
+    $('bend-side').hidden=!creating;
+    $('bend-drag').hidden=$('bend-list').hidden=!!creating;
+    $('space-angle').hidden=busy||(!joint&&!creating)||!enabled||mode==='draw';
   }
   function refresh(reset=false) {
     if(!enabled||!scene)return;
     const {lesson,states,learning}=api.read(),i=lesson.cursor,op=lesson.operations[i-1];
-    model=states[i];disableAngle();alert='';warning=[];affected=[];showingDraft=false;
+    model=states[i];alert='';warning=[];affected=[];showingDraft=false;
     try {
-      const canAdjust=op?.type==='fold'&&!op.disabled&&!learning;
-      $('space-angle').hidden=!canAdjust||checked('soft-mode');
+      syncJoints(model,learning);
       scene.set(model,options,reset);
-      if(canAdjust) {
-        session={before:states[i-1],op};
-        setAngle(signedAngle(op));
-        detect(session.before,op);
-      } else if(model.pieces.some(p=>p.pose))detect(model);
+      if(op?.type==='fold'&&!op.disabled)detect(states[i-1],op);
+      else if(model.pieces.some(p=>p.pose))detect(model);
       else token++;
       update();hint();
       if(checked('soft-mode'))scene.soften(true,+value('soft-grid'));
@@ -152,7 +250,11 @@ export function workbench(api) {
   }
   function sync() {
     const {lesson,states,doc,learning}=api.read(),state=states[lesson.cursor];
-    if(documentId!==doc) {
+    const changed=documentId!==doc;
+    if(changed) {
+      mode='orbit';angleMode=false;
+      for(const b of document.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
+      $('bend-drag').setAttribute('aria-pressed','false');
       documentId=doc;model=null;
       plane=selected='';projectionCache=null;
       hidden.clear();locked.clear();included.clear();$('layer-mode').value='all';
@@ -169,8 +271,9 @@ export function workbench(api) {
     $('layer-panel').hidden=learning||(!enabled&&ids.length<2);
     $('new-angle').disabled=learning;
     $('material-save').disabled=learning;
-    if(enabled&&scene&&(model!==state||model.paper.front!==sessionColor||learning!==lastLearning||showingDraft)){
-      refresh(true);sessionColor=state.paper.front;lastLearning=learning;
+    syncJoints(state,learning);
+    if(enabled&&scene&&(model!==state||model.paper.front!==sessionColor||learning!==lastLearning)){
+      refresh(changed||!model);sessionColor=state.paper.front;lastLearning=learning;
     }
   }
   let sessionColor,lastLearning,lastLayerDoc;
@@ -179,11 +282,12 @@ export function workbench(api) {
       try{
         $('mode-space').disabled=true;
         const {createScene}=await import('./scene.js');
-        scene=createScene($('space-wrap'),{stats,pick:choose,angle:changeAngle,lost:()=>{toggle(false);api.error(new Error('Đã mất kết nối GPU. Bản 2D vẫn được giữ.'));}});
+        scene=createScene($('space-wrap'),{stats,pick:choose,angle:changeAngle,joint:selectJoint,crease:createCrease,draw:api.draw,pending:api.pending,error:api.error,cancel:cancelTurn,lost:()=>{toggle(false);api.error(new Error('Đã mất kết nối GPU. Bản 2D vẫn được giữ.'));}});
       }catch(error){api.error(new Error('Không mở được WebGL2. '+error.message));return;}
       finally{$('mode-space').disabled=false;}
     }
-    enabled=on;token++;model=null;disableAngle();
+    if(turning||picking)cancelTurn();
+    enabled=on;token++;model=null;
     $('layer-panel').open=on;
     document.body.classList.toggle('space-on',on);
     document.body.classList.remove('space-wide','expanded');
@@ -191,11 +295,12 @@ export function workbench(api) {
     for(const [id,active] of [['mode-flat',!on],['mode-space',on]]) {
       $(id).classList.toggle('selected',active);$(id).setAttribute('aria-pressed',String(active));
     }
-    if(!on){$('soft-mode').checked=false;plane=selected='';projectionCache=null;$('work-plane').value='';}
+    if(!on)$('soft-mode').checked=false;
+    api.split(on);
     $('expand-editor').setAttribute('aria-pressed','false');
     scene?.show(on);
     api.mobile(on&&matchMedia('(max-width:720px)').matches);
-    sync();api.redraw();
+    sync();api.redraw();api.hint();
   }
   $('mode-space').onclick=()=>toggle(true);$('mode-flat').onclick=()=>toggle(false);
   $('scene-options').onclick=()=>$('scene-dialog').showModal();
@@ -205,42 +310,60 @@ export function workbench(api) {
   $('glb').onclick=async()=>{try{api.download(await scene.glb(),'glb');}catch(e){api.error(e);}};
   $('photo').onclick=async()=>api.download(await scene.capture(),'png');
   for(const id of ['show-axes','show-metrics','scene-bg','quality','orthographic','layer-gap','pick-mode'])$(id).oninput=update;
-  for(const id of ['soft-mode','soft-grid'])$(id).onchange=()=>refresh(true);
+  for(const id of ['soft-mode','soft-grid'])$(id).onchange=()=>{
+    if(turning||picking)cancelTurn();
+    refresh(false);
+  };
   $('stops').replaceChildren(...stops.map(v=>new Option(String(v),v)));
   $('bend-slider').oninput=e=>changeAngle(e.target.valueAsNumber);
   $('bend-value').oninput=e=>{if(e.target.checkValidity()&&e.target.value!=='')changeAngle(e.target.valueAsNumber,false);};
-  $('bend-apply').onclick=()=>{if(session)api.replaceFold(angle);};
-  $('bend-reset').onclick=()=>refresh(true);
-  $('bend-drag').onclick=()=>{
-    angleMode=!angleMode;$('bend-drag').setAttribute('aria-pressed',String(angleMode));update();hint();
+  $('bend-apply').onclick=applyAngle;
+  $('bend-reset').onclick=cancelTurn;
+  $('bend-drag').onclick=()=>{setMode(angleMode?'orbit':'joint');mark();};
+  for(const el of document.querySelectorAll('[data-mode]'))el.onclick=()=>{
+    if(turning||picking)cancelTurn();
+    if(el.dataset.mode==='draw')api.ensureTool();
+    setMode(el.dataset.mode);mark();syncJoints(current,api.read().learning);
+  };
+  for(const el of document.querySelectorAll('[data-view]'))el.onclick=e=>{
+    const view=el.dataset.view;
+    scene.view(e.shiftKey?({top:'bottom',right:'left',front:'back'})[view]:view);
   };
   document.addEventListener('keydown',e=>{
-    if(e.key==='Escape'&&!document.querySelector('dialog[open]')) {
-      if(adjust)refresh(true);else document.body.classList.remove('space-wide');
+    if(document.querySelector('dialog[open]'))return;
+    if(e.key==='Escape'){
+      if(turning||picking)cancelTurn();else document.body.classList.remove('space-wide');
     }
+    if(enabled&&e.key==='Home'&&!e.target.matches('input,textarea,select')){e.preventDefault();scene.view();}
   });
-  let highlightCache;
-  function highlight(snapshot){
-    if(!selected)return '';
-    if(highlightCache?.snapshot===snapshot&&highlightCache.id===selected)return highlightCache.markup;
-    const d=snapshot.pieces.filter(p=>faceId(p)===selected).map(p=>pathData(p.polygon.map(q=>applyMatrix(p.matrix,q)))).join('');
-    const markup=`<path d="${d}" fill="#02889b" fill-opacity=".25" pointer-events="none"/>`;
-    highlightCache={snapshot,id:selected,markup};return markup;
-  }
   function sizes(frame) {
     const result=new Map();
     for(const p of frame.pieces)result.set(faceId(p),(result.get(faceId(p))||0)+area(p.polygon));
     return result;
   }
-  return {sync,layerInfo,board,refresh,toggle,highlight,get active(){return enabled;},
-    preview(snapshot) {
-      if(!enabled||!scene||adjust||checked('soft-mode'))return;
-      if(!snapshot){if(showingDraft)refresh(false);return;}
+  return {sync,layerInfo,board,refresh,toggle,choose,cancelTurn,changeChoice,
+    get busy(){return turning||picking;},
+    buttons(){if(current)syncJoints(current,api.read().learning);},
+    get plane(){return plane;},
+    get mode(){return mode;},
+    layers(){
+      const type=value('layer-mode');
+      return {plane,ids,hidden,locked,targets:ids.filter(id=>!locked.has(id)&&(type!=='checked'||included.has(id))),first:type==='first'};
+    },
+    tool(cut){
+      if(turning||picking)cancelTurn();
+      if(enabled)setMode(cut?'draw':'orbit');
+    },
+    ink(lines){if(enabled)scene.ink(lines,plane);},
+    get active(){return enabled;},
+    preview(snapshot,loss) {
+      if(!enabled||!scene||turning||checked('soft-mode'))return;
+      if(!snapshot){if(showingDraft){scene.waste([]);showingDraft=false;affected=[];update();hint();}return;}
       showingDraft=true;
       try{
         const start=sizes(model),end=sizes(snapshot);
         affected=ids.filter(id=>start.get(id)-(end.get(id)||0)>.000001);
-        scene.set(snapshot,options,false);update();
+        scene.waste(loss||[]);update();
         hint('Cắt mặt '+affected.map(id=>ids.indexOf(id)+1).join(', ')+' · Chưa áp dụng');
       }catch(e){hint(e.message);}
     },

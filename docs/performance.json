@@ -7,22 +7,22 @@
   "errors": [],
   "rotate": {
     "drawFrames": 180,
-    "avgFPS": 162,
+    "avgFPS": 159,
     "p50ms": 6.1,
     "p95ms": 6.2,
     "resolution": [
-      1333,
-      1387
+      1790,
+      1321
     ]
   },
   "edit": {
     "drawFrames": 180,
-    "avgFPS": 162,
+    "avgFPS": 148,
     "p50ms": 6.1,
-    "p95ms": 6.2,
+    "p95ms": 12.1,
     "resolution": [
-      1555,
-      1540
+      2088,
+      1541
     ]
   }
 }

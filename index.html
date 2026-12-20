@@ -195,8 +195,30 @@
               <button id="expand-editor" aria-label="Mở rộng bàn giấy" aria-pressed="false" title="Mở rộng bàn giấy" data-icon="expand"></button>
             </div>
           </div>
+          <div class="board-strip">
+            <button id="open-x" title="Mở nếp dọc sang ngang"><b>↔</b> Mở ngang</button>
+            <button id="open-y" title="Mở nếp ngang theo chiều dọc"><b>↕</b> Mở dọc</button>
+            <button id="pick-joint" title="Chọn nếp gấp trên giấy" aria-pressed="false">Nếp<span> gấp</span></button>
+            <button id="stack-btn" aria-expanded="false" title="Các lớp tại con trỏ" data-icon="layers"><span id="stack-count">1 lớp</span></button>
+          </div>
+          <div id="joint-tools" class="board-strip" hidden>
+            <select id="joint-list" aria-label="Chọn nếp"></select>
+            <input id="joint-slider" type="range" min="-180" max="180" step="1" aria-label="Góc nếp">
+            <input id="joint-angle" type="number" min="-180" max="180" step=".1" aria-label="Góc đích (°)">°
+            <button id="joint-apply" class="accent">Áp dụng</button><button id="joint-cancel" aria-label="Hủy mở nếp">×</button>
+          </div>
           <div class="canvas-wrap drafting" id="editor-wrap">
             <svg id="editor" role="img" aria-label="Bàn giấy thao tác; có thể dùng các nút gấp nhanh hoặc tọa độ số" tabindex="0"></svg>
+            <div id="stack-card" hidden>
+              <div class="stack-title"><strong>Lớp tại con trỏ</strong><button id="stack-close" aria-label="Đóng bảng lớp">×</button></div>
+              <div id="stack-list"></div>
+              <button id="spread" aria-pressed="false">Tách lớp</button>
+              <input type="range" id="spread-gap" min="4" max="32" value="15" aria-label="Khoảng cách hiển thị giữa các lớp">
+              <label><input type="checkbox" id="map-folds" checked> <i class="valley"></i> Thung lũng <i class="mountain"></i> Núi</label>
+              <label><input type="checkbox" id="map-cuts" checked> <i class="waste"></i> Giấy bị cắt bỏ</label>
+              <label><input type="checkbox" id="map-side" checked> Phân biệt hai mặt giấy</label>
+            </div>
+            <div id="stack-info" hidden></div>
             <svg id="fold-motion" aria-hidden="true"></svg>
             <div id="region-tools" class="floating-bar" hidden role="group" aria-label="Cắt nối đoạn">
               <span id="region-count" aria-live="polite"></span>
@@ -232,10 +254,26 @@
             </div>
           </div>
           <div id="space-wrap" class="canvas-wrap" hidden>
+            <div id="scene-tools" role="group" aria-label="Thao tác 3D">
+              <button data-mode="orbit" aria-pressed="true">Xoay</button>
+              <button data-mode="select">Chọn mặt</button>
+              <button data-mode="joint">Gấp / mở</button>
+              <button data-mode="draw">Vẽ cắt</button>
+            </div>
+            <div id="nav-cube" aria-label="Hướng nhìn">
+              <button data-view="top">Trên</button><button data-view="front">Trước</button><button data-view="right">Phải</button>
+            </div>
+            <svg id="scene-ink" aria-hidden="true"></svg>
+            <div id="scene-confirm" class="floating-bar" hidden>
+              <button id="scene-cancel">Hủy</button><button id="scene-region">Khép vùng</button>
+              <button id="scene-apply" class="accent">Cắt ngay</button>
+            </div>
             <div id="metrics" hidden></div>
             <div id="space-hint" role="status"></div>
             <div class="space-angle" id="space-angle" hidden>
               <button id="bend-drag" data-icon="hand" aria-label="Kéo trên giấy để gấp" aria-pressed="false"></button>
+              <button id="bend-side" hidden title="Đổi phía giấy được lật">Đổi phía</button>
+              <select id="bend-list" aria-label="Nếp gấp 3D"></select>
               <input type="range" id="bend-slider" min="-180" max="180" step=".1" list="stops" aria-label="Góc nếp hiện tại">
               <datalist id="stops"></datalist>
               <input id="bend-value" type="number" aria-label="Góc gấp chính xác" min="-180" max="180" step=".1"><span>°</span>
@@ -397,8 +435,10 @@
 <dialog id="help-dialog"><div class="dialog-header"><h2>Cách dùng ORI Studio</h2><button class="icon-button" data-close="help-dialog" aria-label="Đóng">×</button></div><div class="help-content">
   <h3>Không gian làm việc</h3><p>Kéo vạch giữa hai khung để đổi độ rộng hoặc nhấp đúp để chia đều. Thu gọn các bước bằng nút mũi tên cạnh Chế độ học. Đổi nền thành phẩm bằng nút hình tròn sáng tối. Dùng nút ⋯ cạnh Lưu bài để in, nhập và xuất JSON.</p>
   <h3>Gấp giấy</h3><p>Chọn Gấp nếp, bấm 2 điểm, rồi bấm vào phía muốn lật. Bóng mờ nét đứt cho biết mép giấy sẽ nằm ở đâu sau khi lật. Hoặc dùng Gấp dọc / Gấp ngang. Nhập góc từ −180° đến 180°. Bật 3D để quan sát giấy khi gấp dở.</p>
-  <h3>Không gian 3D</h3><p>Trong Thư viện, chọn Nếp đèn lồng 3D để thử. Kéo để xoay, cuộn để thu phóng và kéo chuột phải để di chuyển. Bấm vào một mặt để đặt bàn cắt vuông góc với mặt đó. Chọn lớp trong Mặt làm việc. Ẩn chỉ đổi cách xem, khóa sẽ loại mặt khỏi thao tác cắt.</p>
-  <p>Ở bước gấp, kéo thanh góc hoặc bật biểu tượng bàn tay rồi kéo trực tiếp trên giấy. Nhấn Áp dụng để cập nhật, hoặc × để hủy. Dùng Lịch sử để sửa các nếp trước đó, kiểm tra những bước sau và lưu phiên bản mới.</p>
+  <h3>Mở từng nếp</h3><p>Mở ngang chọn nếp dọc mới nhất. Mở dọc chọn nếp ngang mới nhất. Đổi nếp trong danh sách, chỉnh góc rồi bấm Áp dụng. Mỗi lần mở thêm một bước và giữ các vết cắt. Dùng Nếp gấp để chọn cả nếp chéo.</p>
+  <h3>Kiểm tra lớp</h3><p>Rê lên giấy rồi bấm nút số lớp để xem từng mặt và Tách lớp tạm thời. Nét xanh đứt chỉ nếp thung lũng, nét tím gạch chấm chỉ nếp núi. Vạch chéo đỏ cho biết phần giấy sắp mất.</p>
+  <h3>Không gian 3D</h3><p>Chọn Gấp / mở rồi kéo tay nắm của một nếp hoặc vạch một nếp mới trên giấy. Đổi phía lật, chỉnh góc và bấm Áp dụng. Dùng Chọn mặt để đặt bàn cắt, rồi chọn Vẽ cắt. Dao đi vuông góc với mặt giấy theo chế độ xuyên lớp đang chọn. Ẩn chỉ đổi cách xem, khóa sẽ loại mặt khỏi thao tác cắt.</p>
+  <p>Chọn Xoay rồi kéo để đổi góc nhìn. Cuộn để thu phóng. Kéo chuột phải hoặc giữ phím cách và kéo để di chuyển. Bấm Home để đưa giấy vào giữa khung. Esc hủy bản xem trước.</p>
   <h3>Vật liệu và mô phỏng</h3><p>Nút tùy chỉnh trong khung 3D mở thiết lập giấy, ánh sáng, góc chiếu, độ tách lớp và xuất GLB. Khi bật giấy mềm, giữ Shift và bấm để ghim hoặc thả đỉnh. Bản in và dữ liệu cắt luôn dùng kích thước thiết kế.</p>
   <h3>Cắt &amp; căn chỉnh</h3><p>Dùng Cắt thẳng (L) bằng cách kéo hoặc chọn hai điểm. Với L và P, có thể nhập tọa độ từng điểm theo mm. Với Cắt nối đoạn (P), nhấn Enter để cắt theo nét, kéo từng đỉnh để sửa, Backspace bỏ điểm cuối, bấm lại điểm đầu để chọn bỏ phần trong hay phần ngoài. Khi vết cắt chia giấy thành các mảnh rời, bạn chọn phần cần giữ hoặc tách thành hai bài riêng.</p>
   <p>Mở Công cụ nâng cao để vẽ đường cong, nét tự do và hình đặc biệt. Bật Đối xứng &amp; nhân bản để lặp vết cắt. Với R, T và C, kéo để xem trước. Kéo tâm để di chuyển, kéo góc để đổi kích thước và kéo nút tròn để xoay. Giữ Shift để giữ tỷ lệ hoặc xoay theo bước 15°. Dùng phím mũi tên để dịch 1 mm, kèm Alt để dịch 0,1 mm. Bấm Cắt ngay hoặc nhấn Enter để xác nhận. Nút Chọn phần cần giữ cho phép giữ hình bên trong, khoét lỗ hoặc lưu cả hai phần. Vòng tròn nhỏ cho biết điểm đang bám (đỉnh, tâm, lưới). Giữ Shift để khóa góc theo bước 15°, giữ Alt để tạm ngừng bám điểm. Giữ nút chuột giữa và kéo để dịch bàn khi đang vẽ. Lề an toàn chỉ là đường tham chiếu, không chặn vết cắt.</p>

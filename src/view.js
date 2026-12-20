@@ -85,14 +85,14 @@ function paperFaces(state,folded,mesh=false) {
     if(mesh||!groups.length||groups.at(-1).id!==id)groups.push({id,front,pieces:[]});
     groups.at(-1).pieces.push(piece);
   }
-  const faces=groups.map(g=>({front:g.front,d:surfacePath(g.pieces,folded)}));
+  const faces=groups.map(g=>({id:g.id,front:g.front,d:surfacePath(g.pieces,folded)}));
   cache.set(key,faces);
   return faces;
 }
-function paths(state,folded,mesh=false,drawing=false) {
+function paths(state,folded,mesh=false,drawing=false,hidden,sides=true) {
   const stroke=mesh?' stroke="#745f50" stroke-width=".22"':drawing?' stroke="#34485e" stroke-width="1.55" stroke-linejoin="round" vector-effect="non-scaling-stroke"':'';
-  return paperFaces(state,folded,mesh).map(({front,d})=>{
-    const fill=drawing?(front?'#fffef9':'#e0eaf6'):(front?state.paper.front:state.paper.back);
+  return paperFaces(state,folded,mesh).filter(g=>!hidden?.has(g.id)).map(({front,d})=>{
+    const fill=drawing?(front||!sides?'#fffdf5':'#d0e5fc'):(front?state.paper.front:state.paper.back);
     return `<path d="${d}" fill="${fill}" fill-rule="nonzero"${stroke}/>`;
   }).join('');
 }
@@ -188,7 +188,8 @@ export function renderSVG(svg,state,options={}) {
   const {folded=true,grid=false,gridSize=10,margin=0,mesh=false,box=fitBox(state,folded),overlay='',paperGuide=false,creases=[],drawing=false,texture=true}=options;
   const id=svg.artId||= 'g'+(++uid),w=state.paper.width,h=state.paper.height;
   const space=svg.clientWidth+'x'+svg.clientHeight;
-  const key=[folded,mesh,drawing,texture,margin,paperGuide,creases.length,state.paper.front,state.paper.back].join('/');
+  const {hidden,spread,sides}=options;
+  const key=[hidden?[...hidden].join():'',spread,sides,folded,mesh,drawing,texture,margin,paperGuide,creases.length,state.paper.front,state.paper.back].join('/');
   const same=svg.lastSheet===state&&svg.lastKey===key&&svg.querySelector?.('[data-guides]');
   const cameraKey=[box.x,box.y,box.width,box.height,grid,gridSize,space].join('/');
   if(same&&cameraKey===svg.cameraKey){renderOverlay(svg,overlay);return;}
@@ -204,10 +205,13 @@ export function renderSVG(svg,state,options={}) {
     // Pad the dot field to cover the full viewport, including wide monitors.
     const width=svg.clientWidth*pixel,height=svg.clientHeight*pixel;
     const left=box.x+(box.width-width)/2,top=box.y+(box.height-height)/2;
-    const step=gridSize*Math.max(1,Math.ceil(pixel*7/gridSize));
+    const step=gridSize*Math.max(1,Math.ceil(pixel*12/gridSize));
     const divisions=Math.ceil(46*pixel/step);
     guides+=`<pattern id="${id}-grid" width="${step}" height="${step}" x="${-step/2}" y="${-step/2}" patternUnits="userSpaceOnUse"><circle cx="${step/2}" cy="${step/2}" r="${(drawing?1.02:.94)*pixel}" fill="${drawing?'#637e98':'#a8b8c7'}" fill-opacity="${drawing?.54:1}"/></pattern>`;
     guides+=`<rect x="${left}" y="${top}" width="${width}" height="${height}" fill="url(#${id}-grid)"/>`;
+    if(step/pixel>38){
+      guides+=`<pattern id="${id}-lines" patternUnits="userSpaceOnUse" width="${step}" height="${step}"><path d="M0 ${step}V0H${step}" stroke="#597fa4" stroke-opacity=".32" stroke-width="${pixel*1.6}" fill="none"/><path d="M${step/2} 0v${step} M0 ${step/2}h${step}" stroke="#597fa4" stroke-opacity=".14" stroke-width="${pixel}"/></pattern><rect x="${left}" y="${top}" width="${width}" height="${height}" fill="url(#${id}-lines)"/>`;
+    }
     const edge=23*pixel;
     function ruler(horizontal) {
       const start=horizontal?left:top,extent=horizontal?width:height;
@@ -234,8 +238,8 @@ export function renderSVG(svg,state,options={}) {
     renderOverlay(svg,overlay);
     return;
   }
-  const inner=marginPath(state,margin);
-  const paper=paths(state,folded,mesh,drawing);
+  const inner=spread?'':marginPath(state,margin);
+  const paper=spread?'':paths(state,folded,mesh,drawing,hidden,sides);
   let creaseLayer='';
   // Use one continuous light gradient across the entire sheet to avoid
   // seams along the convex decomposition of cuts.

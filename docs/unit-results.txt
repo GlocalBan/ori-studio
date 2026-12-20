@@ -2,579 +2,627 @@ TAP version 13
 # Subtest: both sides of rotated rect partition the material
 ok 1 - both sides of rotated rect partition the material
   ---
-  duration_ms: 8.8009
+  duration_ms: 8.8072
   type: 'test'
   ...
 # Subtest: both sides of rotated triangle partition the material
 ok 2 - both sides of rotated triangle partition the material
   ---
-  duration_ms: 1.0115
+  duration_ms: 0.9668
   type: 'test'
   ...
 # Subtest: both sides of rotated ellipse partition the material
 ok 3 - both sides of rotated ellipse partition the material
   ---
-  duration_ms: 2.8516
+  duration_ms: 1.8593
   type: 'test'
   ...
 # Subtest: both sides of rotated arc partition the material
 ok 4 - both sides of rotated arc partition the material
   ---
-  duration_ms: 3.0122
+  duration_ms: 1.7941
   type: 'test'
   ...
 # Subtest: both sides of rotated ring partition the material
 ok 5 - both sides of rotated ring partition the material
   ---
-  duration_ms: 6.0515
+  duration_ms: 5.946
   type: 'test'
   ...
 # Subtest: both sides of rotated polygon partition the material
 ok 6 - both sides of rotated polygon partition the material
   ---
-  duration_ms: 1.0156
+  duration_ms: 1.4187
   type: 'test'
   ...
 # Subtest: both sides of rotated star partition the material
 ok 7 - both sides of rotated star partition the material
   ---
-  duration_ms: 0.8286
+  duration_ms: 1.929
   type: 'test'
   ...
 # Subtest: mirror, polar and array copies union overlapping cuts exactly once
 ok 8 - mirror, polar and array copies union overlapping cuts exactly once
   ---
-  duration_ms: 6.1472
+  duration_ms: 4.2709
   type: 'test'
   ...
 # Subtest: a cubic stroke respects its endpoints and can split through the sheet
 ok 9 - a cubic stroke respects its endpoints and can split through the sheet
   ---
-  duration_ms: 13.7519
+  duration_ms: 12.1626
   type: 'test'
   ...
 # Subtest: freehand smoothing removes jitter without moving either endpoint or changing the source
 ok 10 - freehand smoothing removes jitter without moving either endpoint or changing the source
   ---
-  duration_ms: 4.2924
+  duration_ms: 4.494
   type: 'test'
   ...
 # Subtest: extra samples along the same segments do not change a smoothed corner
 ok 11 - extra samples along the same segments do not change a smoothed corner
   ---
-  duration_ms: 2.0172
+  duration_ms: 1.664
   type: 'test'
   ...
 # Subtest: the drawing budget keeps both ends and detail throughout a long noisy stroke
 ok 12 - the drawing budget keeps both ends and detail throughout a long noisy stroke
   ---
-  duration_ms: 13.0379
+  duration_ms: 11.2963
   type: 'test'
   ...
 # Subtest: round caps respect the physical kerf and doubling back removes the strip only once
 ok 13 - round caps respect the physical kerf and doubling back removes the strip only once
   ---
-  duration_ms: 2.5728
+  duration_ms: 2.2491
   type: 'test'
   ...
 # Subtest: curved edge cuts, crossing strokes and closed outlines separate the expected pieces
 ok 14 - curved edge cuts, crossing strokes and closed outlines separate the expected pieces
   ---
-  duration_ms: 11.821
+  duration_ms: 11.5162
   type: 'test'
   ...
 # Subtest: tracing retains islands inside holes and keeps diagonal contacts disconnected
 ok 15 - tracing retains islands inside holes and keeps diagonal contacts disconnected
   ---
-  duration_ms: 2.8034
+  duration_ms: 3.5201
   type: 'test'
   ...
 # Subtest: a branch following reordered v2 operations retains unique step identifiers
 ok 16 - a branch following reordered v2 operations retains unique step identifiers
   ---
-  duration_ms: 0.4142
+  duration_ms: 0.3664
   type: 'test'
   ...
 # Subtest: snap index remains active for more than 400 polygons
 ok 17 - snap index remains active for more than 400 polygons
   ---
-  duration_ms: 7.8676
+  duration_ms: 7.406
   type: 'test'
   ...
 # Subtest: thirty holes through four layers keep area and closed contours
 ok 18 - thirty holes through four layers keep area and closed contours
   ---
-  duration_ms: 534.5807
+  duration_ms: 548.136
   type: 'test'
   ...
 # Subtest: construction guides intersect at their finite crossing, not parallel edges
 ok 19 - construction guides intersect at their finite crossing, not parallel edges
   ---
-  duration_ms: 0.264
+  duration_ms: 0.2442
   type: 'test'
   ...
 # Subtest: fold preserves original material area and halves world width
 ok 20 - fold preserves original material area and halves world width
   ---
-  duration_ms: 2.9989
+  duration_ms: 2.0209
   type: 'test'
   ...
 # Subtest: fold and cut removes both layers in unfolded space
 ok 21 - fold and cut removes both layers in unfolded space
   ---
-  duration_ms: 0.7502
+  duration_ms: 0.7142
   type: 'test'
   ...
 # Subtest: two folds and one square cut remove four copies
 ok 22 - two folds and one square cut remove four copies
   ---
-  duration_ms: 0.5127
+  duration_ms: 0.488
   type: 'test'
   ...
 # Subtest: unfold restores coordinates while preserving cuts
 ok 23 - unfold restores coordinates while preserving cuts
   ---
-  duration_ms: 0.4368
+  duration_ms: 0.4916
   type: 'test'
   ...
 # Subtest: operations do not mutate previous snapshot
 ok 24 - operations do not mutate previous snapshot
   ---
-  duration_ms: 0.4759
+  duration_ms: 0.2131
   type: 'test'
   ...
 # Subtest: fold missing sheet is rejected
 ok 25 - fold missing sheet is rejected
   ---
-  duration_ms: 0.5611
+  duration_ms: 0.3272
   type: 'test'
   ...
 # Subtest: cut missing sheet is rejected
 ok 26 - cut missing sheet is rejected
   ---
-  duration_ms: 0.3632
+  duration_ms: 0.2113
   type: 'test'
   ...
 # Subtest: cut removing all paper is rejected
 ok 27 - cut removing all paper is rejected
   ---
-  duration_ms: 0.3405
+  duration_ms: 0.1637
   type: 'test'
   ...
 # Subtest: branch after undo removes redo operations
 ok 28 - branch after undo removes redo operations
   ---
-  duration_ms: 0.5217
+  duration_ms: 0.3192
   type: 'test'
   ...
 # Subtest: replay at undo/redo cursor produces deterministic snapshots
 ok 29 - replay at undo/redo cursor produces deterministic snapshots
   ---
-  duration_ms: 1.841
+  duration_ms: 1.3257
   type: 'test'
   ...
 # Subtest: invalid replay cursor is rejected
 ok 30 - invalid replay cursor is rejected
   ---
-  duration_ms: 0.2301
+  duration_ms: 0.148
   type: 'test'
   ...
 # Subtest: JSON round trip preserves geometry
 ok 31 - JSON round trip preserves geometry
   ---
-  duration_ms: 1.2433
+  duration_ms: 0.8585
   type: 'test'
   ...
 # Subtest: unknown operations, invalid colors, NaN and oversized inputs rejected
 ok 32 - unknown operations, invalid colors, NaN and oversized inputs rejected
   ---
-  duration_ms: 0.4541
+  duration_ms: 0.3721
   type: 'test'
   ...
 # Subtest: metadata and prototype pollution fields are not copied
 ok 33 - metadata and prototype pollution fields are not copied
   ---
-  duration_ms: 0.2257
+  duration_ms: 0.1889
   type: 'test'
   ...
 # Subtest: all bundled templates replay successfully
 ok 34 - all bundled templates replay successfully
   ---
-  duration_ms: 40.3335
+  duration_ms: 42.8097
   type: 'test'
   ...
 # Subtest: invalid import does not mutate a valid lesson object
 ok 35 - invalid import does not mutate a valid lesson object
   ---
-  duration_ms: 0.2717
+  duration_ms: 0.2897
   type: 'test'
   ...
 # Subtest: finite straight slit crosses both folded layers and survives unfolding
 ok 36 - finite straight slit crosses both folded layers and survives unfolding
   ---
-  duration_ms: 0.7126
+  duration_ms: 0.7962
   type: 'test'
   ...
 # Subtest: connected slit stays open and replays as one step
 ok 37 - connected slit stays open and replays as one step
   ---
-  duration_ms: 0.5916
+  duration_ms: 0.4923
   type: 'test'
   ...
 # Subtest: rejects malformed or off-paper slits
 ok 38 - rejects malformed or off-paper slits
   ---
-  duration_ms: 0.4402
+  duration_ms: 0.5639
   type: 'test'
   ...
 # Subtest: concave region cuts both layers in one step, preserving the notch
 ok 39 - concave region cuts both layers in one step, preserving the notch
   ---
-  duration_ms: 1.2259
+  duration_ms: 1.4489
   type: 'test'
   ...
 # Subtest: rejects crossing or degenerate regions and accepts straight subdivisions
 ok 40 - rejects crossing or degenerate regions and accepts straight subdivisions
   ---
-  duration_ms: 0.3358
+  duration_ms: 0.8042
   type: 'test'
   ...
 # Subtest: rounded, rotated, asymmetric and high resolution shapes cut their exact polygon area
 ok 41 - rounded, rotated, asymmetric and high resolution shapes cut their exact polygon area
   ---
-  duration_ms: 1.8526
+  duration_ms: 2.081
   type: 'test'
   ...
 # Subtest: custom slit width is preserved and bounded
 ok 42 - custom slit width is preserved and bounded
   ---
-  duration_ms: 0.249
+  duration_ms: 0.2783
   type: 'test'
   ...
 # Subtest: inside and outside partition a folded, previously cut sheet after JSON replay
 ok 43 - inside and outside partition a folded, previously cut sheet after JSON replay
   ---
-  duration_ms: 1.3843
+  duration_ms: 2.1413
   type: 'test'
   ...
 # Subtest: legacy regions remove the interior and invalid or empty selections are rejected
 ok 44 - legacy regions remove the interior and invalid or empty selections are rejected
   ---
-  duration_ms: 0.3727
+  duration_ms: 0.3833
   type: 'test'
   ...
 # Subtest: a finite slit only separates paper when no bridge remains
 ok 45 - a finite slit only separates paper when no bridge remains
   ---
-  duration_ms: 0.9082
+  duration_ms: 1.0422
   type: 'test'
   ...
 # Subtest: selected component and complement survive replay and conserve post-cut area
 ok 46 - selected component and complement survive replay and conserve post-cut area
   ---
-  duration_ms: 1.0281
+  duration_ms: 0.9398
   type: 'test'
   ...
 # Subtest: rectangle area is independent of drawing direction
 ok 47 - rectangle area is independent of drawing direction
   ---
-  duration_ms: 1.8591
+  duration_ms: 2.6019
   type: 'test'
   ...
 # Subtest: line clipping conserves area
 ok 48 - line clipping conserves area
   ---
-  duration_ms: 0.2966
+  duration_ms: 0.6203
   type: 'test'
   ...
 # Subtest: reflection has fixed crease points
 ok 49 - reflection has fixed crease points
   ---
-  duration_ms: 0.1774
+  duration_ms: 0.2174
   type: 'test'
   ...
 # Subtest: reflect twice is identity
 ok 50 - reflect twice is identity
   ---
-  duration_ms: 0.1118
+  duration_ms: 0.12
   type: 'test'
   ...
 # Subtest: affine inverse composes to identity
 ok 51 - affine inverse composes to identity
   ---
-  duration_ms: 0.1707
+  duration_ms: 0.1726
   type: 'test'
   ...
 # Subtest: zero-length crease rejected
 ok 52 - zero-length crease rejected
   ---
-  duration_ms: 0.2329
+  duration_ms: 0.2413
   type: 'test'
   ...
 # Subtest: subtract an interior square creates a hole with correct area
 ok 53 - subtract an interior square creates a hole with correct area
   ---
-  duration_ms: 0.4004
+  duration_ms: 0.6093
   type: 'test'
   ...
 # Subtest: cutter outside sheet does not fragment it
 ok 54 - cutter outside sheet does not fragment it
   ---
-  duration_ms: 0.2202
+  duration_ms: 0.3651
   type: 'test'
   ...
 # Subtest: cut touching edge only leaves area unchanged
 ok 55 - cut touching edge only leaves area unchanged
   ---
-  duration_ms: 0.261
+  duration_ms: 0.3744
   type: 'test'
   ...
 # Subtest: full-cover cut removes subject
 ok 56 - full-cover cut removes subject
   ---
-  duration_ms: 0.8464
+  duration_ms: 0.8651
   type: 'test'
   ...
 # Subtest: concave polygon is not accepted as a convex cutter
 ok 57 - concave polygon is not accepted as a convex cutter
   ---
-  duration_ms: 0.143
+  duration_ms: 0.1308
   type: 'test'
   ...
 # Subtest: ellipse cutter has 32 vertices and approximates expected area
 ok 58 - ellipse cutter has 32 vertices and approximates expected area
   ---
-  duration_ms: 1.3046
+  duration_ms: 1.4195
   type: 'test'
   ...
 # Subtest: deterministic random cuts conserve retained plus intersection area
 ok 59 - deterministic random cuts conserve retained plus intersection area
   ---
-  duration_ms: 3.567
+  duration_ms: 3.3368
   type: 'test'
   ...
 # Subtest: self-intersecting star and repeated-loop polygons are rejected
 ok 60 - self-intersecting star and repeated-loop polygons are rejected
   ---
-  duration_ms: 0.1865
+  duration_ms: 0.1749
+  type: 'test'
+  ...
+# Subtest: open the cut flower in order 0, 1
+ok 61 - open the cut flower in order 0, 1
+  ---
+  duration_ms: 18.7906
+  type: 'test'
+  ...
+# Subtest: open the cut flower in order 1, 0
+ok 62 - open the cut flower in order 1, 0
+  ---
+  duration_ms: 5.9846
+  type: 'test'
+  ...
+# Subtest: cursor hits count material layers and respect holes and angle changes
+ok 63 - cursor hits count material layers and respect holes and angle changes
+  ---
+  duration_ms: 1.7514
+  type: 'test'
+  ...
+# Subtest: a refold keeps tilted lantern seams connected and does not trim the sheet
+ok 64 - a refold keeps tilted lantern seams connected and does not trim the sheet
+  ---
+  duration_ms: 30.8563
+  type: 'test'
+  ...
+# Subtest: a partial crossing fold blocks a bent axis until the crossing opens
+ok 65 - a partial crossing fold blocks a bent axis until the crossing opens
+  ---
+  duration_ms: 0.9906
+  type: 'test'
+  ...
+# Subtest: a cut across the entire hinge invalidates that crease
+ok 66 - a cut across the entire hinge invalidates that crease
+  ---
+  duration_ms: 1.0663
+  type: 'test'
+  ...
+# Subtest: v1 upgrade, worker checkpoints, UID validation and full unfold
+ok 67 - v1 upgrade, worker checkpoints, UID validation and full unfold
+  ---
+  duration_ms: 25.3234
+  type: 'test'
+  ...
+# Subtest: preview identifies removed material on the first unlocked layer only
+ok 68 - preview identifies removed material on the first unlocked layer only
+  ---
+  duration_ms: 4.5506
   type: 'test'
   ...
 # Subtest: alpha is composited over white
-ok 61 - alpha is composited over white
+ok 69 - alpha is composited over white
   ---
-  duration_ms: 1.5466
+  duration_ms: 1.6121
   type: 'test'
   ...
 # Subtest: inverted threshold handles a bright subject
-ok 62 - inverted threshold handles a bright subject
+ok 70 - inverted threshold handles a bright subject
   ---
-  duration_ms: 0.1439
+  duration_ms: 0.1426
   type: 'test'
   ...
 # Subtest: empty and all-foreground image masks are rejected
-ok 63 - empty and all-foreground image masks are rejected
+ok 71 - empty and all-foreground image masks are rejected
   ---
-  duration_ms: 0.3866
+  duration_ms: 0.3831
   type: 'test'
   ...
 # Subtest: normalization creates symmetric output when requested
-ok 64 - normalization creates symmetric output when requested
+ok 72 - normalization creates symmetric output when requested
   ---
-  duration_ms: 0.6618
+  duration_ms: 1.2051
   type: 'test'
   ...
 # Subtest: component counter distinguishes isolated regions
-ok 65 - component counter distinguishes isolated regions
+ok 73 - component counter distinguishes isolated regions
   ---
-  duration_ms: 0.4625
+  duration_ms: 0.3175
   type: 'test'
   ...
 # Subtest: silhouette plan reproduces every target cell, symmetric=true
-ok 66 - silhouette plan reproduces every target cell, symmetric=true
+ok 74 - silhouette plan reproduces every target cell, symmetric=true
   ---
-  duration_ms: 7.3112
+  duration_ms: 6.1337
   type: 'test'
   ...
 # Subtest: silhouette plan reproduces every target cell, symmetric=false
-ok 67 - silhouette plan reproduces every target cell, symmetric=false
+ok 75 - silhouette plan reproduces every target cell, symmetric=false
   ---
-  duration_ms: 2.8586
+  duration_ms: 2.0315
   type: 'test'
   ...
 # Subtest: planner rejects unsupported resolution and empty shape
-ok 68 - planner rejects unsupported resolution and empty shape
+ok 76 - planner rejects unsupported resolution and empty shape
   ---
-  duration_ms: 0.2284
+  duration_ms: 0.2283
   type: 'test'
   ...
 # Subtest: static server serves app and correct MIME type
-ok 69 - static server serves app and correct MIME type
+ok 77 - static server serves app and correct MIME type
   ---
-  duration_ms: 184.362
+  duration_ms: 180.0616
   type: 'test'
   ...
 # Subtest: server applies security headers and camera-only permission policy
-ok 70 - server applies security headers and camera-only permission policy
+ok 78 - server applies security headers and camera-only permission policy
   ---
-  duration_ms: 4.2666
+  duration_ms: 4.273
   type: 'test'
   ...
 # Subtest: private project and system paths are not exposed
-ok 71 - private project and system paths are not exposed
+ok 79 - private project and system paths are not exposed
   ---
-  duration_ms: 7.5415
+  duration_ms: 7.0168
   type: 'test'
   ...
 # Subtest: server refuses mutation methods
-ok 72 - server refuses mutation methods
+ok 80 - server refuses mutation methods
   ---
-  duration_ms: 4.8281
+  duration_ms: 4.0588
   type: 'test'
   ...
 # Subtest: all service-worker app-shell assets including lazy imports can be loaded
-ok 73 - all service-worker app-shell assets including lazy imports can be loaded
+ok 81 - all service-worker app-shell assets including lazy imports can be loaded
   ---
-  duration_ms: 52.4491
+  duration_ms: 52.0307
   type: 'test'
   ...
 # Subtest: rigid fold -180 degrees
-ok 74 - rigid fold -180 degrees
+ok 82 - rigid fold -180 degrees
   ---
-  duration_ms: 2.1524
+  duration_ms: 2.2908
   type: 'test'
   ...
 # Subtest: rigid fold -90 degrees
-ok 75 - rigid fold -90 degrees
+ok 83 - rigid fold -90 degrees
   ---
-  duration_ms: 0.6619
+  duration_ms: 0.5548
   type: 'test'
   ...
 # Subtest: rigid fold 0 degrees
-ok 76 - rigid fold 0 degrees
+ok 84 - rigid fold 0 degrees
   ---
-  duration_ms: 0.3227
+  duration_ms: 0.3273
   type: 'test'
   ...
 # Subtest: rigid fold 45 degrees
-ok 77 - rigid fold 45 degrees
+ok 85 - rigid fold 45 degrees
   ---
-  duration_ms: 0.3468
+  duration_ms: 0.3004
   type: 'test'
   ...
 # Subtest: rigid fold 90 degrees
-ok 78 - rigid fold 90 degrees
+ok 86 - rigid fold 90 degrees
   ---
-  duration_ms: 0.2535
+  duration_ms: 0.3041
   type: 'test'
   ...
 # Subtest: rigid fold 135 degrees
-ok 79 - rigid fold 135 degrees
+ok 87 - rigid fold 135 degrees
   ---
-  duration_ms: 0.259
+  duration_ms: 0.2784
   type: 'test'
   ...
 # Subtest: rigid fold 180 degrees
-ok 80 - rigid fold 180 degrees
+ok 88 - rigid fold 180 degrees
   ---
-  duration_ms: 0.2277
+  duration_ms: 0.2656
   type: 'test'
   ...
 # Subtest: reference plane retains true dimensions and ignores an edge-on face
-ok 81 - reference plane retains true dimensions and ignores an edge-on face
+ok 89 - reference plane retains true dimensions and ignores an edge-on face
   ---
-  duration_ms: 4.8852
+  duration_ms: 4.892
   type: 'test'
   ...
 # Subtest: first layer and checked layer cuts through a stacked sheet
-ok 82 - first layer and checked layer cuts through a stacked sheet
+ok 90 - first layer and checked layer cuts through a stacked sheet
   ---
-  duration_ms: 3.5638
+  duration_ms: 3.8094
   type: 'test'
   ...
 # Subtest: region with an interior hole preserves its island
-ok 83 - region with an interior hole preserves its island
+ok 91 - region with an interior hole preserves its island
   ---
-  duration_ms: 0.9872
+  duration_ms: 1.0138
   type: 'test'
   ...
 # Subtest: crossing through an upright panel triggers a warning, stacked surfaces do not
-ok 84 - crossing through an upright panel triggers a warning, stacked surfaces do not
+ok 92 - crossing through an upright panel triggers a warning, stacked surfaces do not
   ---
-  duration_ms: 2.6837
+  duration_ms: 3.2855
   type: 'test'
   ...
 # Subtest: connected panels follow subsequent folds without changing material area
-ok 85 - connected panels follow subsequent folds without changing material area
+ok 93 - connected panels follow subsequent folds without changing material area
   ---
-  duration_ms: 0.3646
+  duration_ms: 0.4933
   type: 'test'
   ...
 # Subtest: v2 lesson, worker checkpoints, palette and material round trip
-ok 86 - v2 lesson, worker checkpoints, palette and material round trip
+ok 94 - v2 lesson, worker checkpoints, palette and material round trip
   ---
-  duration_ms: 3.1587
+  duration_ms: 3.2608
   type: 'test'
   ...
 # Subtest: XPBD keeps the pinned vertex fixed, falls under gravity, and respects the table
-ok 87 - XPBD keeps the pinned vertex fixed, falls under gravity, and respects the table
+ok 95 - XPBD keeps the pinned vertex fixed, falls under gravity, and respects the table
   ---
-  duration_ms: 1.6305
+  duration_ms: 1.5552
   type: 'test'
   ...
 # Subtest: replaying flat cuts after a fold angle edit uses the original working plane
-ok 88 - replaying flat cuts after a fold angle edit uses the original working plane
+ok 96 - replaying flat cuts after a fold angle edit uses the original working plane
   ---
-  duration_ms: 1.9391
+  duration_ms: 1.5308
   type: 'test'
   ...
 # Subtest: creases of two half folds map back to full-length centre lines in flat paper space
-ok 89 - creases of two half folds map back to full-length centre lines in flat paper space
+ok 97 - creases of two half folds map back to full-length centre lines in flat paper space
   ---
-  duration_ms: 4.6831
+  duration_ms: 3.9818
   type: 'test'
   ...
 # Subtest: creases respect the cursor and ignore non-fold steps
-ok 90 - creases respect the cursor and ignore non-fold steps
+ok 98 - creases respect the cursor and ignore non-fold steps
   ---
-  duration_ms: 0.8122
+  duration_ms: 0.8554
   type: 'test'
   ...
 # Subtest: fold preview draws the landing ghost and a curved flip arrow
-ok 91 - fold preview draws the landing ghost and a curved flip arrow
+ok 99 - fold preview draws the landing ghost and a curved flip arrow
   ---
-  duration_ms: 1.0131
+  duration_ms: 1.096
   type: 'test'
   ...
 # Subtest: the moving flap projects onto the crease halfway through a fold
-ok 92 - the moving flap projects onto the crease halfway through a fold
+ok 100 - the moving flap projects onto the crease halfway through a fold
   ---
-  duration_ms: 0.3464
+  duration_ms: 0.274
   type: 'test'
   ...
 # Subtest: resizing a rotated cutter preserves its opposite corner and Shift locks the ratio
-ok 93 - resizing a rotated cutter preserves its opposite corner and Shift locks the ratio
+ok 101 - resizing a rotated cutter preserves its opposite corner and Shift locks the ratio
   ---
-  duration_ms: 0.3677
+  duration_ms: 0.3454
   type: 'test'
   ...
 # Subtest: overlay helpers escape text and stay out of exported SVG
-ok 94 - overlay helpers escape text and stay out of exported SVG
+ok 102 - overlay helpers escape text and stay out of exported SVG
   ---
-  duration_ms: 0.5388
+  duration_ms: 0.6641
   type: 'test'
   ...
 # Subtest: flat artwork joins subdivision edges and keeps the inner contour of a cutout
-ok 95 - flat artwork joins subdivision edges and keeps the inner contour of a cutout
+ok 103 - flat artwork joins subdivision edges and keeps the inner contour of a cutout
   ---
-  duration_ms: 1.1639
+  duration_ms: 1.1648
   type: 'test'
   ...
-1..95
-# tests 95
+1..103
+# tests 103
 # suites 0
-# pass 95
+# pass 103
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 810.0568
+# duration_ms 807.0198

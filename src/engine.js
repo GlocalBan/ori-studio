@@ -1,3 +1,4 @@
+import {rememberFold,refold} from './joints.js';
 import {hinge,bend,signedAngle,faceId} from './space.js';
 import {cutProfile} from './profiles.js';
 import {cross,regionCutters,IDENTITY,EPS,area,applyMatrix,multiply,inverse,reflection,clipHalfPlane,subtractConvex,rect,bounds,isConvex,distance} from './geometry.js';
@@ -92,10 +93,15 @@ export function connectedParts(pieces) {
 }
 /** No input mutation. This is a flat-fold model, not a rigid 3D physics solver. */
 export function applyOperation(state, op) {
-  let pieces;
+  let pieces,moved;
+  const step=(state.step||0)+1;
+  let folds=state.folds||[];
   if(op.disabled)return state;
+  if(op.type==='refold')return refold(state,op);
   if(op.type==='fold'&&(op.angle!==undefined||op.targets||op.plane||state.pieces.some(p=>p.pose))) {
-    pieces=bend(hinge(state,op),signedAngle(op));
+    const assembly=hinge(state,op);
+    moved=new Set(assembly.panels.filter(p=>p.moving).map(faceId));
+    pieces=bend(assembly,signedAngle(op));
   } else if (op.type==='fold') {
     const stationary=[], moving=[], r=reflection(op.a,op.b);
     for (const piece of state.pieces) {
@@ -109,6 +115,7 @@ export function applyOperation(state, op) {
       }
     }
     if (!moving.length || !stationary.length) throw new Error('Đường gấp phải chia phần giấy còn lại thành hai phía.');
+    moved=new Set(moving.map(faceId));
     pieces=op.kind==='mountain' ? [...moving.reverse(),...stationary] : [...stationary,...moving.reverse()];
   } else if (['cut','slit','region','profile'].includes(op.type)) {
     // Editing history can turn a flat fold into a tilted one. Older cuts
@@ -122,7 +129,7 @@ export function applyOperation(state, op) {
     } else {
       if (op.type==='cut'&&!isConvex(op.polygon)) throw new Error('Vùng cắt phải là đa giác lồi, không tự giao.');
       const cutters=op.type==='slit'?slitStrips(op.points,op.width):op.type==='region'?regionCutters(op.polygon):[op.polygon];
-      if(op.type==='region'&&op.keep==='inside') return keepInterior(state,cutters);
+      if(op.type==='region'&&op.keep==='inside') return {...keepInterior(state,cutters),folds,step};
       pieces=state.pieces;
       for(const cutter of cutters) {
         const remaining=[],box=bounds([cutter]);
@@ -150,12 +157,14 @@ export function applyOperation(state, op) {
       pieces=op.part.rest?pieces.filter(piece=>!selected.has(piece)):chosen;
     }
   } else if (op.type==='unfold') {
+    folds=[];
     pieces=state.pieces.map(p=>({polygon:p.polygon.map(v=>[...v]),matrix:[...IDENTITY]}));
   } else {
     throw new Error('Loại thao tác không được hỗ trợ.');
   }
   if (pieces.length>LIMITS.pieces) throw new Error('Vượt giới hạn độ phức tạp hình học.');
-  return {paper:state.paper,pieces};
+  if(moved)folds=[...folds,rememberFold(state,op,moved)];
+  return {paper:state.paper,pieces,step,folds};
 }
 export function replay(paper, operations, cursor=operations.length) {
   if (!Number.isInteger(cursor)||cursor<0||cursor>operations.length) throw new Error('Vị trí bước không hợp lệ.');
@@ -164,7 +173,7 @@ export function replay(paper, operations, cursor=operations.length) {
 export function appendOperation(history,op) {
   if (history.cursor>=LIMITS.operations) throw new Error('Mỗi bài hỗ trợ tối đa 200 bước.');
   const operations=[...history.operations.slice(0,history.cursor),structuredClone(op)];
-  const modern=history.schemaVersion===2||op.type==='profile'||op.angle!==undefined||op.targets||op.plane;
+  const modern=history.schemaVersion===2||op.type==='refold'||op.type==='profile'||op.angle!==undefined||op.targets||op.plane;
   if(modern&&!op.uid) {
     const ids=new Set(history.operations.map((o,i)=>o.uid??'step-'+i));
     let i=history.cursor;
@@ -233,6 +242,8 @@ export function validateLesson(raw) {
     if (op.type==='slit'&&validPath(op.points)&&finite(op.width??SLIT_WIDTH,.1,10))
       return {...selection,type:'slit',points:op.points.map(p=>[...p]),width:op.width??SLIT_WIDTH,note};
     if (op.type==='cut'&&Array.isArray(op.polygon)&&op.polygon.length>=3&&op.polygon.length<=LIMITS.vertices&&op.polygon.every(point)&&isConvex(op.polygon)) return {...selection,type:'cut',polygon:op.polygon.map(p=>[...p]),note};
+    if(v2&&op.type==='refold'&&typeof op.foldUid==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(op.foldUid)&&finite(op.angle,-180,180))
+      return {type:'refold',foldUid:op.foldUid,angle:op.angle,note};
     if (op.type==='unfold') return {type:'unfold',note};
     fail('Tọa độ, đường gấp hoặc vùng cắt không hợp lệ.');
   }

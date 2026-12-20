@@ -10,9 +10,9 @@ The phrase "two screens" is implemented as two synchronized panes on desktop and
 
 | Workflow | Available | Scope |
 | --- | --- | --- |
-| Fold | Default 2D, optional 3D, consecutive straight hinges, signed angles, collision warnings | Crossings allowed. Linked faces must stay connected. |
-| Cut | Lines, editable paths, freehand, Bézier, shapes, symmetry, patterns, inside/outside and separate products | Normal projection onto a chosen working plane. Targets include unlocked, first or checked layers. |
-| Inspect | Grid, snap, rulers, angled guides, length, angle, area, layers, camera presets | Display spacing and paper deformation leave design dimensions unchanged. |
+| Fold | Default 2D, optional 3D, direct crease drawing, reopening individual folds, signed angles, collision warnings | Crossings allowed. Linked faces must stay connected. |
+| Cut | Direct drawing on 2D and 3D faces, lines, editable paths, freehand, Bézier, shapes, symmetry, patterns, inside/outside and separate products | Normal projection onto a chosen working plane. Targets include unlocked, first or checked layers. |
+| Inspect | Grid, snap, rulers, angled guides, length, angle, area, stack depth, layer separation, cut masks, camera presets | Display spacing and paper deformation leave design dimensions unchanged. |
 | Simulate | Material presets, thickness, stiffness, gravity, drag and pins | Qualitative preview, resets with the step. |
 | Teach | Six examples, notes, timeline, step playback, 3D rotation, printed instructions | Physical feasibility needs a real paper trial. |
 | Revise | Edit, disable, reorder, compare, save separately and restore with downstream validation | IndexedDB and portable JSON, local to the browser. |

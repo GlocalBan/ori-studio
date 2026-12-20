@@ -22,6 +22,16 @@ npm test
 
 Dừng server bằng Ctrl+C. Server mặc định chỉ bind loopback, không public ra mạng. Biến môi trường `PORT` và `HOST` có thể thay đổi. Muốn dùng camera trên điện thoại qua mạng, cần phục vụ bằng HTTPS; HTTP qua IP LAN không tương đương localhost.
 
+## Mở một nếp và kiểm tra lớp giấy
+
+1. Gấp dọc, gấp ngang rồi cắt một lỗ xuyên cả bốn lớp. Rê lên giấy và bấm **4 lớp** để xem mặt nào nằm trên, mặt nào bị khóa. Bật **Tách lớp** rồi kéo thanh khoảng cách để kiểm tra từng mặt. Đóng bảng để tiếp tục vẽ.
+2. Chọn **Mở ngang** để mở nếp dọc hoặc **Mở dọc** để mở nếp ngang. Ứng dụng tô sáng nếp mới nhất theo hướng chọn. Đổi nếp trong danh sách nếu cần. Dùng **Nếp gấp** để chọn cả nếp chéo.
+3. Chọn **Áp dụng** để thêm một bước hoặc **Esc** để hủy. Mỗi lần chỉ thay đổi một nếp. Sau khi mở lần lượt cả hai nếp, tờ giấy còn bốn lỗ. Nếu một nếp bị giữ ở giao điểm, hãy mở nếp được chỉ báo trước.
+
+Nét xanh đứt là nếp thung lũng, nét tím gạch chấm là nếp núi. Vạch đỏ chéo đánh dấu phần giấy sẽ bị cắt bỏ. Có thể bật tắt từng dấu trong bảng lớp.
+
+[Mở ngang](docs/screenshots/open-horizontal.png) · [Tách lớp](docs/screenshots/layers.png) · [Vùng sắp cắt](docs/screenshots/layers-cut.png)
+
 ## Chỉnh góc nhìn
 
 - **Tương phản** trên **Bàn gấp & cắt** mặc định bật. Mặt trước sáng, mặt sau xanh nhạt. Bấm nút hình tròn cạnh nút lưới để xem màu giấy thật. Khung **Thành phẩm** và bản xuất luôn giữ màu giấy đã chọn.
@@ -34,9 +44,12 @@ Dừng server bằng Ctrl+C. Server mặc định chỉ bind loopback, không pu
 ## Gấp và cắt trong không gian 3D
 
 1. Mở một bài trống. Trong **Nếp gấp**, nhập **Góc gấp mới** từ −180° đến 180°. Chọn hai điểm rồi bấm vào phía muốn lật, hoặc chọn **Gấp dọc** hay **Gấp ngang**.
-2. Bấm **3D** để xem. Kéo để xoay, cuộn để thu phóng, kéo chuột phải để di chuyển. Tại bước gấp, dùng thanh trượt, ô nhập chính xác đến 0,1° hoặc bật nút bàn tay và kéo trên giấy. Bấm **Áp dụng** để cập nhật hoặc **Esc** để hủy. Cảnh báo đỏ cho biết các mặt có thể xuyên nhau. Bạn vẫn có thể tiếp tục gấp.
-3. Bấm vào một mặt trong khung 3D để đặt bàn cắt. Chọn **Dao xuyên qua** rồi chọn tất cả lớp mở khóa, lớp đầu tiên hoặc các mặt đã đánh dấu. Vẽ trên bàn 2D theo hướng nhìn vuông góc với mặt đã chọn. Nút **Ẩn** chỉ đổi cách xem. Nút **Khóa** loại mặt khỏi vùng cắt.
-4. Mở **Đồ họa và giấy mềm** để chỉnh camera, tách lớp, xem FPS, chọn vật liệu, độ dày, độ cứng, giảm chấn và trọng lực. Bật **Mô phỏng giấy mềm**, kéo để uốn, giữ Shift và bấm để ghim hoặc thả điểm. Độ võng chỉ dùng để quan sát. Dữ liệu cắt và bản in giữ nguyên kích thước thiết kế.
+2. Bấm **3D**. Trên máy tính, mô hình chiếm khoảng 2/3 chiều rộng hai khung. Kéo vách chia để đổi tỉ lệ riêng cho từng chế độ. Chọn **Xoay** rồi kéo, cuộn để thu phóng, giữ phím cách hoặc chuột phải và kéo để di chuyển. Bấm **Home** để căn lại. Giữ Shift khi bấm một mặt của khối định hướng để nhìn từ phía đối diện.
+3. Chọn **Gấp / mở**. Kéo trên mặt để vạch nếp mới, dùng **Đổi phía** để lật phía kia. Kéo nút tròn trên một nếp cũ để chỉnh góc hoặc nhập chính xác đến 0,1°. **Áp dụng** ghi thêm bước mới. Cảnh báo đỏ cho biết các mặt có thể xuyên nhau. Bạn vẫn có thể tiếp tục gấp.
+4. Dùng **Chọn mặt** hoặc bắt đầu vẽ trên mặt muốn cắt. Chọn **Dao xuyên qua** cho tất cả lớp mở khóa, lớp đầu tiên hoặc các mặt đã đánh dấu. Trong **Vẽ cắt**, đường vẽ bám mặt phẳng ban đầu và dao đi vuông góc với mặt đó. Xem vết cắt trên cả hai khung rồi xác nhận. **Ẩn** chỉ đổi cách xem. **Khóa** loại mặt khỏi vùng cắt.
+5. Mở **Đồ họa và giấy mềm** để chỉnh camera, tách lớp, xem FPS, chọn vật liệu, độ dày, độ cứng, giảm chấn và trọng lực. Bật **Mô phỏng giấy mềm**, kéo để uốn, giữ Shift và bấm để ghim hoặc thả điểm. Độ võng chỉ dùng để quan sát. Dữ liệu cắt và bản in giữ nguyên kích thước thiết kế.
+
+[Chỉnh nếp 3D](docs/screenshots/hinges.png) · [Vẽ cắt trên giấy](docs/screenshots/direct-cut.png)
 
 Góc chiếu 3D cần WebGL2. Chế độ tự động điều chỉnh độ phân giải trong lúc thao tác, khôi phục bóng và chi tiết khi dừng. Xem [kết quả đo và giới hạn](docs/VERIFICATION.md).
 
@@ -69,6 +82,8 @@ Với vùng kín, chọn xóa phần trong, xóa phần ngoài hoặc lưu thàn
 ## Quy ước lưu
 
 **Lưu bài** và **Xuất JSON** lưu toàn bộ timeline, kể cả các bước sau con trỏ hiện tại. Back/Next không xóa bước. Thêm thao tác sau khi Back sẽ tạo nhánh mới và thay nhánh redo sau khi xác nhận.
+
+Bài cũ vẫn mở được. Khi chỉnh riêng một nếp, ứng dụng dùng định dạng phiên bản 2 và ghi lệnh `refold` tham chiếu nếp gốc. Cần bản ORI Studio hỗ trợ `refold` để đọc lại bài có lệnh này.
 
 Dữ liệu thuộc origin của trình duyệt: `localhost`, `127.0.0.1`, cổng khác hoặc trình duyệt khác không dùng chung thư viện. Xóa dữ liệu trình duyệt có thể xóa bài. **Hãy xuất JSON để sao lưu.** Autosave có debounce và không bảo đảm khi đóng tiến trình đột ngột; chờ thông báo đã lưu hoặc bấm Lưu bài.
 
