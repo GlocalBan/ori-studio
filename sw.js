@@ -1,5 +1,5 @@
-const CACHE='ori-static-v7';
-const ASSETS=['./','./index.html','./styles.css','./icon.svg','./manifest.webmanifest','./src/app.js','./src/geometry.js','./src/engine.js','./src/planner.js','./src/storage.js','./src/templates.js','./src/view.js'];
+const CACHE='ori-static-v9';
+const ASSETS=['./','./index.html','./styles.css','./icon.svg','./manifest.webmanifest','./src/app.js','./src/handles.js','./src/geometry.js','./src/engine.js','./src/planner.js','./src/storage.js','./src/templates.js','./src/view.js'];
 const URLS=new Set(ASSETS.map(path=>new URL(path,self.location.href).href));
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)));});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('ori-static-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});

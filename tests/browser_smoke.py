@@ -1,7 +1,6 @@
 """Real-origin browser test. Start npm run dev first. No storage stubs.
 
-This suite is supplied for the target environment; it was NOT executed in the
-restricted authoring browser. It creates isolated browser data, not user data.
+The test uses a fresh browser context with its own IndexedDB and offline cache.
 """
 from pathlib import Path
 import json
@@ -26,6 +25,10 @@ with sync_playwright() as p:
     try:
         page.goto(BASE_URL, wait_until='networkidle')
         page.wait_for_selector('.timeline-step')
+        page.click('#play-btn')
+        assert page.input_value('#scrubber') == '0'
+        page.click('#play-btn')
+        page.click('#learning-exit')
         page.click('#new-btn')
         page.fill('#lesson-title', 'Native smoke lesson')
         page.click('#fold-v')
@@ -34,14 +37,41 @@ with sync_playwright() as p:
         page.click('#undo-btn')
         assert page.locator('.timeline-step.active').get_attribute('data-step') == '1'
         page.click('#redo-btn')
+        page.click('#palette [data-color="#477cb1"]')
+        assert page.locator('#preview g[filter] > path').first.get_attribute('fill') == '#477cb1'
+        page.click('#undo-btn')
+        assert page.locator('#preview g[filter] > path').first.get_attribute('fill') == '#477cb1'
+        page.click('#redo-btn')
         page.click('#save-btn')
         page.wait_for_timeout(700)
         page.reload(wait_until='networkidle')
         page.wait_for_selector('.timeline-step')
         assert page.locator('#lesson-title').input_value() == 'Native smoke lesson'
+        assert page.locator('#preview g[filter] > path').first.get_attribute('fill') == '#477cb1'
         assert page.locator('.timeline-step').count() == 3
         page.click('#library-btn')
         assert page.locator('#saved-list .lesson-card').count() == 1
+        page.click('[data-close="library-dialog"]')
+        # A straight cut through both edges should offer two independently saved lessons.
+        page.click('#new-btn')
+        page.click('[data-tool="line"]')
+        def point(x, y):
+            return page.locator('#editor').evaluate(
+                '(svg,[x,y])=>{const p=new DOMPoint(x,y).matrixTransform(svg.getScreenCTM());return [p.x,p.y]}',
+                [x,y])
+        page.mouse.move(*point(-5,100))
+        page.mouse.down()
+        page.mouse.move(*point(205,100), steps=10)
+        page.mouse.up()
+        page.click('#split-products')
+        page.wait_for_selector('#split-products', state='hidden')
+        page.click('#keep-inside')
+        page.wait_for_selector('#region-dialog', state='hidden')
+        assert page.input_value('#scrubber') == '1'
+        page.click('#library-btn')
+        page.wait_for_selector('#saved-list .lesson-card:nth-child(3)')
+        page.fill('#library-search','manh')
+        assert page.locator('#saved-list .lesson-card:visible').count() == 2
         page.click('[data-close="library-dialog"]')
         page.click('#image-btn')
         page.click('#image-example')
@@ -64,6 +94,6 @@ with sync_playwright() as p:
         context.set_offline(False)
         assert not errors, errors
         page.screenshot(path=str(OUTPUT / 'desktop.png'), full_page=True)
-        print('PASS: real-origin folding, replay, IndexedDB reload, library, image planner, JSON export, offline reload.')
+        print('PASS: playback, folding, color, IndexedDB reload, split products, search, image planner, JSON export, offline reload.')
     finally:
         browser.close()

@@ -1,18 +1,34 @@
+import {shapeHandles,transformBox,closestVertex} from './handles.js';
 import {connectedParts,DEFAULT_PAPER,LIMITS,initialState,applyOperation,worldPolygon,worldBounds,materialArea,appendOperation,validateLesson} from './engine.js';
 import {cross,distance,area,cutOutline,pathData,bounds} from './geometry.js';
 import {saveLesson,saveProducts,listLessons,deleteLesson,saveDraft,getDraft} from './storage.js';
-import {templates} from './templates.js';
+import {templates,flower} from './templates.js';
 import {maskFromRGBA,normalizeMask,planSilhouette,components} from './planner.js';
-import {icon,hydrateIcons,thumbnail,renderSVG,fitBox,operationOverlay,exportSVG} from './view.js';
+import {playFold,stepDiagram,icon,hydrateIcons,thumbnail,renderSVG,renderOverlay,fitBox,operationOverlay,exportSVG,snapIndicator,dimensionBadge,creaseSegments} from './view.js';
 const $=id=>document.getElementById(id);
 const clone=value=>structuredClone(value);
 let lesson,states=[],savedId=null,dirty=false,revision=0,documentToken=0;
 let shapePreview=false;
 let tool='fold',draftPoints=[],pointer=null,drag=null,measurement=null,zoomBox;
-let previewFolded=false,learning=false,playTimer=null,toastTimer,draftTimer;
+let previewFolded=false,learning=false,playFromStart=true,playTimer=null,toastTimer,draftTimer;
 let draftQueue=Promise.resolve(),storageWarning=false;
 let stream=null,cameraToken=0,sourceReady=false,imageMask=null,generated=null,imageToken=0;
-let animationFrame=null;
+let animationFrame=null,overlayFrame=null,lastSnap=null,angleLocked=false,hovering=false,showCreases=true;
+const SNAP_LABELS={vertex:'Đỉnh',center:'Tâm giấy',edge:'Giữa cạnh',grid:'Lưới'};
+const fmt=v=>Number.isFinite(v)?String(Math.round(v*10)/10):'—';
+const screenAngle=(a,b)=>((-Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI)+360)%360;
+/** In-app confirmation. Escape, the close button or Cancel all resolve to false. */
+function askConfirm({title,message,ok='Tiếp tục',danger=false}) {
+  const dialog=$('confirm-dialog');
+  if(dialog.open) return Promise.resolve(false);
+  $('confirm-title').textContent=title;$('confirm-message').textContent=message;
+  $('confirm-ok').textContent=ok;$('confirm-ok').classList.toggle('danger',danger);
+  dialog.returnValue='';
+  return new Promise(resolve=>{
+    dialog.addEventListener('close',()=>resolve(dialog.returnValue==='ok'),{once:true});
+    dialog.showModal();$('confirm-cancel').focus();
+  });
+}
 hydrateIcons();
 function toast(message,error=false) {
   clearTimeout(toastTimer);$('toast').textContent=message;$('toast').classList.toggle('error',error);$('toast').hidden=false;
@@ -27,17 +43,21 @@ function compile(candidate) {
   for(const op of validated.operations) {
     const next=applyOperation(snapshots.at(-1),op);
     vertexBudget+=next.pieces.reduce((sum,p)=>sum+p.polygon.length,0);
-    if(vertexBudget>LIMITS.snapshotVertices) throw new Error('Bai hoc qua phuc tap de hien thi an toan. Hay giam so buoc hoac do chi tiet.');
+    if(vertexBudget>LIMITS.snapshotVertices) throw new Error('Bài học quá phức tạp để hiển thị. Hãy giảm số bước hoặc độ chi tiết.');
     snapshots.push(next);
   }
   return {validated,snapshots};
 }
-function confirmReplace() {return !dirty||confirm('Bài hiện tại có thay đổi chưa Lưu bài. Thay thế sẽ ghi đè bản nháp. Tiếp tục? Hủy để lưu/xuất JSON trước.');}
-function loadLesson(candidate,{ask=true,id=null,isDirty=false}={}) {
+function confirmReplace() {
+  return !dirty?Promise.resolve(true):askConfirm({title:'Thay bài đang mở?',message:'Bài hiện tại có thay đổi chưa lưu vào thư viện, bản nháp sẽ bị ghi đè. Bấm Hủy nếu muốn Lưu bài hoặc Xuất JSON trước.',ok:'Thay bài',danger:true});
+}
+const openLesson=(candidate,options)=>loadLesson(candidate,options).catch(error=>{report(error);return false;});
+async function loadLesson(candidate,{ask=true,id=null,isDirty=false}={}) {
   const {validated,snapshots}=compile(candidate);
-  if(ask&&!confirmReplace()) return false;
-  pause();learning=false;lesson=validated;states=snapshots;savedId=id;dirty=isDirty;revision++;documentToken++;
-  shapePreview=false;draftPoints=[];drag=null;measurement=null;zoomBox=fitBox(initialState(lesson.paper));
+  if(ask&&!await confirmReplace()) return false;
+  pause();setMobileResult(false);learning=false;lesson=validated;states=snapshots;savedId=id;dirty=isDirty;revision++;documentToken++;
+  shapePreview=false;draftPoints=[];drag=null;measurement=null;zoomBox=fitBox(state());
+  playFromStart=true;
   syncInputs();render(true);scheduleDraft();return true;
 }
 function syncInputs() {
@@ -61,27 +81,54 @@ function flushDraft() {
   });
 }
 function touch() {dirty=true;revision++;scheduleDraft();}
-function commit(op) {
+async function commit(op) {
   if(learning) {toast('Thoát chế độ học để chỉnh sửa.');return false;}
   try {
     const next=validateLesson(appendOperation(lesson,op));
     const nextState=applyOperation(state(),next.operations.at(-1));
     const nextStates=[...states.slice(0,lesson.cursor+1),nextState];
     const vertexCost=nextStates.reduce((total,s)=>total+s.pieces.reduce((count,p)=>count+p.polygon.length,0),0);
-    if(vertexCost>LIMITS.snapshotVertices)throw new Error('Bai hoc qua phuc tap. Hay luu bai hien tai va bat dau bai moi.');
-    if(lesson.cursor<lesson.operations.length&&!confirm('Thao tác mới sẽ thay thế các bước phía sau con trỏ (mất nhánh redo). Tiếp tục?')) return false;
-    pause();states=nextStates;lesson=next;shapePreview=false;draftPoints=[];drag=null;measurement=null;
-    touch();render(true);return true;
+    if(vertexCost>LIMITS.snapshotVertices)throw new Error('Bài học quá phức tạp. Hãy lưu bài hiện tại và bắt đầu bài mới.');
+    if(lesson.cursor<lesson.operations.length) {
+      const token=documentToken,cursor=lesson.cursor,total=lesson.operations.length,dropped=total-cursor;
+      const ok=await askConfirm({title:'Thay thế các bước phía sau?',message:`Bạn đang ở bước ${cursor}/${total}. Thao tác mới sẽ xóa ${dropped} bước phía sau và không thể làm lại chúng nữa.`,ok:'Thay thế',danger:true});
+      if(!ok||token!==documentToken||cursor!==lesson.cursor||total!==lesson.operations.length) return false;
+    }
+    pause();playFromStart=false;states=nextStates;lesson=next;shapePreview=false;draftPoints=[];drag=null;measurement=null;
+    if(op.type==='fold'||op.type==='unfold'||op.part||op.keep==='inside') zoomBox=fitBox(state());
+    touch();
+    render(true);
+    return true;
   }catch(error){report(error);return false;}
 }
+let stopFold;
 function goto(index,{stop=true}={}) {
+  playFromStart=false;
+  const previous=lesson.cursor;
   if(stop) pause();
   const next=Math.max(0,Math.min(lesson.operations.length,index));
-  lesson.cursor=next;shapePreview=false;draftPoints=[];drag=null;measurement=null;revision++;scheduleDraft();render(false);
+  lesson.cursor=next;zoomBox=fitBox(state());shapePreview=false;draftPoints=[];drag=null;measurement=null;revision++;scheduleDraft();render(false);
+  const step=Math.min(previous,next);
+  const op=lesson.operations[step];
+  if(learning&&Math.abs(previous-next)===1&&op?.type==='fold'&&!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    stopFold=playFold($('fold-motion'),states[step],states[step+1],op,next<previous);
+  }
   const item=$('timeline').querySelector(`[data-step="${next}"]`);
   if(item){const parent=$('timeline'),r=item.getBoundingClientRect(),pr=parent.getBoundingClientRect();if(r.left<pr.left)parent.scrollLeft-=pr.left-r.left;else if(r.right>pr.right)parent.scrollLeft+=r.right-pr.right;}
 }
 function labelFor(op) {return !op?'Chuẩn bị giấy':op.type==='fold'?(op.kind==='mountain'?'Gấp núi 180°':'Gấp thung lũng 180°'):op.type==='slit'?(op.points.length===2?'Cắt thẳng':'Cắt nối đoạn'):op.type==='region'?(op.keep==='inside'?'Xóa phần ngoài':'Xóa phần trong'):op.type==='cut'?'Cắt xuyên các lớp':'Mở hết giấy';}
+function shortLabel(op) {
+  if(!op) return 'Tờ giấy';
+  if(op.type==='fold') return op.kind==='mountain'?'Gấp núi':'Gấp nếp';
+  if(op.type==='slit') return op.part?'Cắt & tách mảnh':op.points.length===2?'Cắt thẳng':'Cắt nối đoạn';
+  if(op.type==='region') return op.keep==='inside'?'Giữ trong':'Bỏ trong';
+  if(op.type==='cut') return op.part?'Cắt & tách mảnh':'Cắt giấy';
+  return 'Mở giấy';
+}
+function glyphFor(op) {
+  if(!op) return 'sheet';
+  return {fold:'fold',slit:op.points?.length>2?'polyline':'line',region:'polyline',cut:'scissors',unfold:'unfold'}[op.type]||'fold';
+}
 function description(op) {
   if(!op) return 'Chọn hai điểm cho nếp gấp, hoặc mở một mẫu trong thư viện.';
   if(op.note) return op.note;
@@ -92,84 +139,178 @@ function description(op) {
   if(op.type==='fold') return `Gấp 180° theo đường (${op.a.map(v=>v.toFixed(1)).join(', ')}) → (${op.b.map(v=>v.toFixed(1)).join(', ')}) mm, theo mũi tên hướng dẫn.`;
   return 'Mở lại các nếp gấp để quan sát thành phẩm.';
 }
+const counts=new WeakMap();
+function pieceCount(snapshot) {
+  if(!counts.has(snapshot)) counts.set(snapshot,connectedParts(snapshot.pieces).length);
+  return counts.get(snapshot);
+}
 function render(rebuild=false) {
   renderCanvases();
   const current=lesson.operations[lesson.cursor-1],n=lesson.operations.length;
-  $('step-counter').textContent=lesson.cursor?`BƯỚC ${String(lesson.cursor).padStart(2,'0')} / ${String(n).padStart(2,'0')}`:'CHUẨN BỊ';
+  $('step-counter').textContent=`BƯỚC ${String(lesson.cursor).padStart(2,'0')} / ${String(n).padStart(2,'0')}`;
+  $('cursor-hud').hidden=true;
   $('step-title').textContent=labelFor(current);$('step-text').textContent=description(current);
+  document.querySelector('.detail-icon').innerHTML=icon(glyphFor(current));
   $('next-step-text').textContent=learning&&lesson.cursor<n?'Tiếp theo: '+description(lesson.operations[lesson.cursor]):'';
-  $('timeline-total').textContent=`${n} bước · ${learning?'Chế độ học — chỉ xem':'Mọi thao tác đều có thể quay lại'}`;
+  $('timeline-total').textContent=`${lesson.cursor} / ${n}`;
   $('undo-btn').disabled=$('prev-btn').disabled=$('first-btn').disabled=lesson.cursor===0;
   $('redo-btn').disabled=$('next-btn').disabled=$('last-btn').disabled=lesson.cursor===n;
   $('play-btn').disabled=n===0;$('note-btn').disabled=!current||learning;
   $('scrubber').max=n;$('scrubber').value=lesson.cursor;
+  $('scrubber').style.setProperty('--progress',(n?lesson.cursor/n*100:0)+'%');
   $('paper-label').textContent=`${lesson.paper.width} × ${lesson.paper.height} mm`;
-  $('area-label').textContent=`${(100*materialArea(state())/(lesson.paper.width*lesson.paper.height)).toFixed(1)}% diện tích giấy`;
-  $('pieces-label').textContent=`${state().pieces.length} miếng hình học`;
-  $('pieces-label').title='Số polygon nội bộ, không phải số lớp hay số mảnh rời.';
+  for(const swatch of $('palette').querySelectorAll('button')) {
+    swatch.disabled=learning;
+    if(swatch.dataset.color) swatch.setAttribute('aria-pressed',String(swatch.dataset.color===lesson.paper.front));
+  }
   document.body.classList.toggle('learning',learning);
+  $('lesson-title').readOnly=learning;
+  $('rename').disabled=learning;
+  $('note-btn').setAttribute('aria-label','Ghi chú bước');
   $('play-mode').innerHTML=icon(learning?'edit':'play')+(learning?'Thoát chế độ học':'Chế độ học');
   for(const id of ['fold-v','fold-h','unfold-btn','numeric-fold','front-color','back-color','resize-paper']) $(id).disabled=learning;
   $('tool-buttons').querySelectorAll('button').forEach(b=>{b.disabled=learning;});
-  if(rebuild) renderTimeline();
+  if(rebuild) {
+    renderTimeline();
+    const active=$('timeline').children[lesson.cursor];
+    if(active) $('timeline').scrollLeft=active.offsetLeft-$('timeline').offsetLeft-$('timeline').clientWidth+active.offsetWidth+12;
+  }
   $('timeline').querySelectorAll('[data-step]').forEach(b=>{const i=Number(b.dataset.step);b.classList.toggle('active',i===lesson.cursor);b.classList.toggle('future',i>lesson.cursor);b.setAttribute('aria-current',i===lesson.cursor?'step':'false');});
   updateHint();
 }
 function renderTimeline() {
   const root=$('timeline');root.replaceChildren();
   states.forEach((s,i)=>{
+    const op=i?lesson.operations[i-1]:null;
     const button=document.createElement('button');button.className='timeline-step';button.dataset.step=i;
-    button.innerHTML=thumbnail(s,true);const label=document.createElement('span');label.textContent=`${String(i).padStart(2,'0')} · ${i?labelFor(lesson.operations[i-1]):'Tờ giấy'}`;button.append(label);
-    button.title=i?description(lesson.operations[i-1]):'Tờ giấy ban đầu';button.addEventListener('click',()=>goto(i));root.append(button);
+    button.innerHTML=thumbnail(s,true)+`<span class="step-index">${String(i).padStart(2,'0')}</span>`;
+    const label=document.createElement('span');label.className='step-label';label.textContent=shortLabel(op);button.append(label);
+
+    button.title=i?description(op):'Tờ giấy ban đầu';button.addEventListener('click',()=>goto(i));root.append(button);
   });
 }
+function editorScale() {const m=$('editor').getScreenCTM();return m&&Math.abs(m.a)>1e-6?1/Math.abs(m.a):.5;}
 function draftOverlay() {
-  if(learning) return operationOverlay(lesson.operations[lesson.cursor],state());
+  const scale=editorScale();
+  if(learning) return operationOverlay(lesson.operations[lesson.cursor],state(),{scale});
   let overlay='';
   if(tool==='fold'&&draftPoints.length) {
     const a=draftPoints[0],b=draftPoints[1]||pointer||a;
     const side=draftPoints.length===2&&pointer?Math.sign(cross(a,b,pointer)):undefined;
-    overlay=operationOverlay({type:'fold',a,b,side,kind:$('fold-kind').value},state(),{draft:true});
-    if(draftPoints.length===1) overlay+=`<circle cx="${a[0]}" cy="${a[1]}" r="1.7" fill="#426954"/>`;
+    overlay=operationOverlay({type:'fold',a,b,side,kind:$('fold-kind').value},state(),{draft:true,scale});
+    if(draftPoints.length===1) overlay+=`<circle cx="${a[0]}" cy="${a[1]}" r="${4*scale}" fill="#33573f"/>`;
   }
   if(isLineTool()&&draftPoints.length) {
-    const points=pointer?[...draftPoints,pointer]:draftPoints;
+    const points=pointer&&hovering&&!drag?.vertexEdit?[...draftPoints,pointer]:draftPoints;
     if(tool==='polyline'&&draftPoints.length>=3) {
-      overlay+=operationOverlay({type:'region',polygon:draftPoints},state());
+      overlay+=operationOverlay({type:'region',polygon:draftPoints},state(),{scale});
       const [x,y]=draftPoints[0];
-      overlay+=`<circle cx="${x}" cy="${y}" r="2.6" fill="white" stroke="#ad5141" stroke-width=".8"/>`;
+      overlay+=`<circle cx="${x}" cy="${y}" r="${7*scale}" fill="#fffefa" stroke="#ad5141" stroke-width="${1.5*scale}"/>`;
     }
-    overlay+=operationOverlay({type:'slit',points,width:slitWidth()},state());
+    overlay+=operationOverlay({type:'slit',points,width:slitWidth()},state(),{scale});
   }
-  if(isShapeTool()&&(drag||shapePreview)) {
-    const polygon=shapePolygon(drag);
-    if(polygon) overlay+=operationOverlay({type:'cut',polygon},state(),{draft:true});
+  if(isShapeTool()&&((drag&&!drag.pan)||shapePreview)) {
+    const polygon=shapePolygon(drag?.handle||drag?.pan?null:drag);
+    if(polygon) {
+      overlay+=operationOverlay({type:'cut',polygon},state(),{draft:true,scale});
+      if(shapePreview&&(!drag||drag.handle||drag.pan)) overlay+=shapeHandles(currentBox(),scale);
+    }
   }
-  const measure=tool==='measure'&&drag?drag:measurement;
+  const measure=tool==='measure'&&drag&&!drag.pan?drag:measurement;
   if(measure) {
-    const {a,b}=measure,d=distance(a,b),deg=Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI;
-    overlay+=`<path d="M${a}L${b}" stroke="#456e86" stroke-width=".8"/><circle cx="${a[0]}" cy="${a[1]}" r="1.3" fill="#456e86"/><circle cx="${b[0]}" cy="${b[1]}" r="1.3" fill="#456e86"/><text x="${(a[0]+b[0])/2}" y="${(a[1]+b[1])/2-4}" text-anchor="middle" fill="#31586b" font-size="4">${d.toFixed(1)} mm / ${deg.toFixed(1)}°</text>`;
+    const {a,b}=measure,d=distance(a,b);
+    overlay+=`<path d="M${a}L${b}" stroke="#456e86" stroke-width="${1.4*scale}"/><circle cx="${a[0]}" cy="${a[1]}" r="${3*scale}" fill="#456e86"/><circle cx="${b[0]}" cy="${b[1]}" r="${3*scale}" fill="#456e86"/>`;
+    if(d>.05) overlay+=dimensionBadge((a[0]+b[0])/2,(a[1]+b[1])/2-14*scale,`${d.toFixed(1)} mm · ${screenAngle(a,b).toFixed(1)}°`,scale);
   }
+  if(hovering&&lastSnap&&tool!=='pan'&&!drag?.pan) overlay+=snapIndicator(lastSnap,scale);
   return overlay;
 }
 function renderCanvases() {
   if(!lesson) return;
+  stopFold?.();
+  stopFold=null;
+  $('grid-btn').setAttribute('aria-pressed',String($('grid-toggle').checked));
+  $('snap-btn').setAttribute('aria-pressed',String($('snap-toggle').checked));
   renderSVG($('editor'),state(),{folded:true,grid:$('grid-toggle').checked,gridSize:Number($('grid-size').value),margin:Math.max(0,Math.min(50,Number($('margin').value)||0)),mesh:$('mesh-toggle').checked,box:zoomBox,paperGuide:true,overlay:draftOverlay()});
-  renderSVG($('preview'),state(),{folded:previewFolded});
-  $('zoom-label').textContent=Math.round(fitBox(initialState(lesson.paper)).width/zoomBox.width*100)+'%';
+  renderResult();
+  $('preview-flat').setAttribute('aria-pressed',String(!previewFolded));
+  $('preview-folded').setAttribute('aria-pressed',String(previewFolded));
+  $('crease-toggle').hidden=previewFolded;
+  $('zoom-label').textContent=Math.round(fitBox(state()).width/zoomBox.width*100)+'%';
+}
+let resultTimer;
+function queueResult() {
+  clearTimeout(resultTimer);
+  resultTimer=setTimeout(renderResult,75);
+}
+function previewResult() {
+  if(!shapePreview||!isShapeTool()||learning) return {snapshot:state(),caption:'Thành phẩm'};
+  const polygon=shapePolygon(null);
+  if(polygon) {
+    try {
+      return {snapshot:applyOperation(state(),{type:'cut',polygon}),caption:'Xem trước'};
+    } catch {
+      // A shape that temporarily misses the paper can still be moved or resized.
+    }
+  }
+  return {snapshot:state(),caption:'Kiểm tra vùng cắt',invalid:true};
+}
+function renderResult() {
+  clearTimeout(resultTimer);
+  const {snapshot:result,caption,invalid}=previewResult();
+  const pending=shapePreview&&isShapeTool()&&!learning;
+  $('result-title').textContent=caption;
+  const creases=!previewFolded&&showCreases?creaseSegments(lesson.operations,states,lesson.cursor):[];
+  renderSVG($('preview'),result,{folded:previewFolded,creases});
+  const ratio=materialArea(result)/(lesson.paper.width*lesson.paper.height);
+  $('area-label').textContent=`${(ratio*100).toFixed(1)}% diện tích giấy`;
+  $('pieces-label').textContent=`${pieceCount(result)} mảnh`;
+  $('expand-preview').disabled=!!invalid;
+  $('expand-preview').title=pending?'Phóng to bản xem trước':'Phóng to thành phẩm';
+  for(const id of ['svg-export','png-export']) {
+    $(id).disabled=pending;
+    if(pending) $(id).title='Xác nhận hoặc hủy vết cắt trước';
+    else $(id).title=id==='svg-export'?'Xuất SVG':'Xuất PNG';
+  }
 }
 function queueCanvasRender() {if(animationFrame===null)animationFrame=requestAnimationFrame(()=>{animationFrame=null;renderCanvases();});}
+function queueOverlayRender() {if(overlayFrame===null)overlayFrame=requestAnimationFrame(()=>{overlayFrame=null;if(lesson)renderOverlay($('editor'),draftOverlay());});}
+function updateHud(e) {
+  const hud=$('cursor-hud');
+  if(learning||!hovering||!pointer||tool==='pan'){hud.hidden=true;return;}
+  const lock=angleLocked,segment=a=>`${fmt(distance(a,pointer))} mm · ${fmt(screenAngle(a,pointer))}°`;
+  let text='',locked=false;
+  if(tool==='fold'&&draftPoints.length===1){text=segment(draftPoints[0]);locked=lock;}
+  else if(tool==='fold'&&draftPoints.length===2) text='Bấm vào phía cần lật';
+  else if(drag?.vertexEdit) text=`Đỉnh ${drag.index+1} · ${fmt(pointer[0])}, ${fmt(pointer[1])} mm`;
+  else if(isLineTool()&&draftPoints.length){text=segment(draftPoints.at(-1));locked=lock;}
+  else if(isShapeTool()&&drag){
+    const box=drag.handle?currentBox():shapeBox({a:drag.a,b:pointer});
+    text=drag.handle==='rotate'?`${fmt(box.angle)}°`:`${fmt(box.w)} × ${fmt(box.h)} mm`;
+  }
+  else if(tool==='measure'&&drag) text=segment(drag.a);
+  const snapLabel=lastSnap?SNAP_LABELS[lastSnap.kind]:'';
+  if(!text&&!snapLabel){hud.hidden=true;return;}
+  hud.innerHTML=text?text+(locked?'<b>15°</b>':snapLabel?`<b>${snapLabel}</b>`:''):`<span class="hud-kind">${snapLabel}</span>`;
+  hud.classList.toggle('locked',locked);
+  hud.hidden=false;
+  const wrap=$('editor-wrap').getBoundingClientRect();
+  const x=Math.min(e.clientX-wrap.left+16,wrap.width-hud.offsetWidth-8),y=Math.min(e.clientY-wrap.top+18,wrap.height-hud.offsetHeight-8);
+  hud.style.transform=`translate(${Math.max(8,x)}px,${Math.max(8,y)}px)`;
+}
 function updateHint() {
-  let text=learning?'Vùng đánh dấu hiển thị bước tiếp theo. Dùng Next để thực hiện.':{
+  let text=learning?'Vùng đánh dấu hiển thị bước tiếp theo. Bấm → hoặc nút bước sau để thực hiện.':{
     fold:draftPoints.length===2?'Chọn phía giấy cần lật; Esc để hủy.':draftPoints.length===1?'Chọn điểm thứ hai cho nếp gấp.':'Chọn 2 điểm cho nếp gấp, sau đó chọn phía cần lật.',
     line:'Kéo từ mép đến mép để chọn mảnh cần giữ hoặc tách đôi.',
     polyline:'Chọn nút phía trên để cắt vùng. Enter cắt theo nét và chọn mảnh nếu giấy rời.',
     rect:'Kéo hoặc đặt tâm. Chỉnh bo góc và góc xoay ở thanh công cụ.',triangle:'Đỉnh 0% hoặc 100% tạo tam giác vuông, 50% tạo tam giác cân.',ellipse:'Đặt rộng bằng cao để cắt tròn. Tăng số cạnh để viền mịn hơn.',measure:'Kéo giữa hai điểm để đo chiều dài và góc.',pan:'Kéo để di chuyển bàn giấy. Lăn chuột để zoom.'
   }[tool];
   $('tool-hint').textContent=!learning&&isShapeTool()&&shapePreview
-    ? 'Đang xem trước. Bấm “Cắt ngay” để cắt hoặc Esc để hủy.'
+    ? 'Kéo tâm để di chuyển, kéo góc để đổi cỡ, kéo nút tròn để xoay.'
     : text;
   $('shape-settings').hidden=learning||!isShapeTool();
+  $('shape-confirm').hidden=learning||!isShapeTool()||!shapePreview;
+  if(isShapeTool()&&shapePreview) $('shape-summary').textContent=`${{rect:'Chữ nhật',triangle:'Tam giác',ellipse:'Ellipse'}[tool]} ${fmt($('cut-w').valueAsNumber)} × ${fmt($('cut-h').valueAsNumber)} mm`;
   for(const el of document.querySelectorAll('[data-shape]')) el.hidden=el.dataset.shape!==tool;
   $('line-settings').hidden=learning||!isLineTool();
   $('region-tools').hidden=learning||tool!=='polyline';
@@ -180,34 +321,82 @@ function updateHint() {
   $('path-actions').hidden=learning||tool!=='polyline';
   $('remove-point').disabled=!draftPoints.length;
   $('finish-path').disabled=draftPoints.length<2;
+  if(isLineTool()&&!learning) syncPointList();
 }
 function selectTool(value) {
   if(learning) return;
+  setMobileResult(false);
   tool=value;shapePreview=false;draftPoints=[];drag=null;measurement=null;
   $('tool-buttons').querySelectorAll('[data-tool]').forEach(b=>{const on=b.dataset.tool===value;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
   $('editor').style.cursor=value==='pan'?'grab':'crosshair';render(false);
 }
-function pointerPosition(e,{snap=true}={}) {
+function pointerPosition(e,{snap=true,track=false}={}) {
   const matrix=$('editor').getScreenCTM();
   if(!matrix) return [0,0];
   const pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());
-  let p=[pt.x,pt.y];
+  let p=[pt.x,pt.y],snapped=null,locked=false;
   if(snap&&!e.altKey&&$('snap-toggle').checked) {
-    const step=Number($('grid-size').value),candidates=[[Math.round(p[0]/step)*step,Math.round(p[1]/step)*step]];
-    const {width:w,height:h}=lesson.paper;candidates.push([w/2,h/2],[w/2,0],[w/2,h],[0,h/2],[w,h/2]);
-    if(state().pieces.length<400) for(const piece of state().pieces) candidates.push(...worldPolygon(piece));
+    const step=Number($('grid-size').value),candidates=[];
+    if(state().pieces.length<400) for(const piece of state().pieces) for(const v of worldPolygon(piece)) candidates.push([v,'vertex']);
+    const {width:w,height:h}=lesson.paper;
+    candidates.push([[w/2,h/2],'center'],[[w/2,0],'edge'],[[w/2,h],'edge'],[[0,h/2],'edge'],[[w,h/2],'edge']);
+    candidates.push([[Math.round(p[0]/step)*step,Math.round(p[1]/step)*step],'grid']);
     const tolerance=9/Math.max(Math.abs(matrix.a),.01);
+    // Vertices come first and win ties, so a paper corner reads as "Đỉnh", not "Lưới".
     let closest=tolerance;const unsnapped=[...p];
-    for(const q of candidates){const d=distance(unsnapped,q);if(d<closest){p=q;closest=d;}}
+    for(const [q,kind] of candidates){const d=distance(unsnapped,q);if(d<closest-1e-9){p=q;closest=d;snapped={point:q,kind};}}
   }
   const constrain=tool==='fold'?draftPoints.length===1:isLineTool()&&draftPoints.length;
-  if(snap&&constrain&&(e.shiftKey||$('angle-toggle').checked)) {
+  if(snap&&!drag?.vertexEdit&&constrain&&(e.shiftKey||$('angle-toggle').checked)) {
     const a=draftPoints.at(-1),d=distance(a,p),theta=Math.round(Math.atan2(p[1]-a[1],p[0]-a[0])/(Math.PI/12))*(Math.PI/12);
-    p=[a[0]+d*Math.cos(theta),a[1]+d*Math.sin(theta)];
+    p=[a[0]+d*Math.cos(theta),a[1]+d*Math.sin(theta)];snapped=null;locked=true;
   }
+  if(track){lastSnap=snapped;angleLocked=locked;}
   return p.map(v=>Math.max(-LIMITS.coordinate,Math.min(LIMITS.coordinate,v)));
 }
 function isLineTool() {return tool==='line'||tool==='polyline';}
+function syncPointList() {
+  const list=$('vertex-list');
+  const key=JSON.stringify([tool,draftPoints]);
+  if(list.dataset.points===key) return;
+  list.dataset.points=key;
+  const options=draftPoints.map(([x,y],i)=>new Option(`${i+1} · ${fmt(x)}, ${fmt(y)}`,i));
+  const limit=tool==='line'?2:LIMITS.vertices;
+  if(draftPoints.length<limit) options.unshift(new Option('Điểm mới','new'));
+  list.replaceChildren(...options);
+  editPoint();
+}
+function editPoint() {
+  const index=$('vertex-list').value;
+  const [x,y]=draftPoints[index]||['',''];
+  $('vertex-x').value=x;
+  $('vertex-y').value=y;
+  $('set-point').textContent=index!=='new'?'Cập nhật điểm':
+    tool==='line'&&draftPoints.length===1?'Cắt đến điểm này':'Thêm điểm';
+}
+$('vertex-list').addEventListener('change',editPoint);
+$('set-point').addEventListener('click',()=>{
+  const fields=[$('vertex-x'),$('vertex-y')];
+  if(learning||!fields.every(input=>input.reportValidity())) return;
+  const point=fields.map(input=>input.valueAsNumber);
+  const index=$('vertex-list').value;
+  if(draftPoints.some((p,i)=>String(i)!==index&&distance(p,point)<.1)) {
+    toast('Hai điểm phải cách nhau ít nhất 0,1 mm.');
+    return;
+  }
+  pointer=null;
+  if(index!=='new') draftPoints[Number(index)]=point;
+  else if(tool==='line'&&draftPoints.length) return cutLine([draftPoints[0],point]);
+  else draftPoints.push(point);
+  render(false);
+  $('vertex-x').focus();
+});
+$('precision').addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&e.target.tagName==='INPUT') {
+    e.preventDefault();
+    $('set-point').click();
+  }
+});
 function removePoint() {
   draftPoints.pop();
   pointer=null;
@@ -224,7 +413,7 @@ function cutLine(points) {
 }
 $('slit-width').required=true;
 $('slit-width').addEventListener('input',queueCanvasRender);
-$('cut-region').addEventListener('click',cutRegion);
+$('cut-region').addEventListener('click',()=>cutRegion());
 const regionDialog=$('region-dialog');
 const sides=['outside','inside'];
 let sideNames,choices,pendingCut;
@@ -232,7 +421,7 @@ function offerCut(op) {
   try {
     const result=applyOperation(state(),op);
     const parts=connectedParts(result.pieces);
-    if(parts.length<=1||parts.length<=connectedParts(state().pieces).length) return commit(op);
+    if(parts.length<=1||parts.length<=pieceCount(state())) return commit(op);
     pause();
     pendingCut=op;
     if(tool==='line') draftPoints=[];
@@ -258,7 +447,7 @@ $('keep-all').addEventListener('click',()=>{
   regionDialog.close();
   commit(pendingCut);
 });
-const regionOperation=keep=>({type:'region',polygon:draftPoints,keep,note:''});
+const regionOperation=(keep,polygon=draftPoints)=>({type:'region',polygon,keep,note:''});
 let products=null;
 $('remove-inside').addEventListener('click',()=>commit(regionOperation('outside')));
 $('remove-outside').addEventListener('click',()=>commit(regionOperation('inside')));
@@ -266,14 +455,20 @@ $('split-direct').addEventListener('click',()=>{
   cutRegion();
   if(regionDialog.open) $('split-products').click();
 });
-function cutRegion() {
-  if(draftPoints.length<3) return;
+function chooseShapePart() {
+  const polygon=shapePolygon(null,true);
+  if(polygon) cutRegion(polygon);
+}
+$('shape-parts').addEventListener('click',chooseShapePart);
+$('shape-choose').addEventListener('click',chooseShapePart);
+function cutRegion(polygon=draftPoints) {
+  if(polygon.length<3) return;
   pause();
   pointer=null;
   renderCanvases();
   try {
     pendingCut=null;
-    showChoices({outside:regionOperation('outside'),inside:regionOperation('inside')},
+    showChoices({outside:regionOperation('outside',polygon),inside:regionOperation('inside',polygon)},
       {outside:'Phần ngoài',inside:'Phần trong'});
     regionDialog.showModal();
   } catch(error) {report(error);}
@@ -300,10 +495,10 @@ function showChoices(operations,names) {
   $('split-products').hidden=$('split-info').hidden=false;
 }
 for(const side of sides) {
-  $('keep-'+side).addEventListener('click',()=>{
+  $('keep-'+side).addEventListener('click',async()=>{
     if(products) {
       const {lesson:product,id}=products[side];
-      if(loadLesson(product,{id})) regionDialog.close();
+      if(await openLesson(product,{id})) regionDialog.close();
     } else {
       regionDialog.close();
       commit(choices[side]);
@@ -314,7 +509,7 @@ regionDialog.addEventListener('cancel',e=>{
   if($('split-products').disabled) e.preventDefault();
 });
 $('split-products').addEventListener('click',async()=>{
-  const buttons=regionDialog.querySelectorAll('button');
+  const buttons=regionDialog.querySelectorAll('button,select');
   buttons.forEach(b=>b.disabled=true);
   $('region-error').hidden=true;
   try {
@@ -328,6 +523,7 @@ $('split-products').addEventListener('click',async()=>{
     }
     await saveProducts([pair.inside,pair.outside]);
     products=pair;
+    shapePreview=false;
     draftPoints=[];
     render(false);
     $('region-title').textContent='Đã tách thành 2 sản phẩm';
@@ -347,6 +543,22 @@ $('finish-path').addEventListener('click',finishPath);
 function isShapeTool() {return ['rect','triangle','ellipse'].includes(tool);}
 function shapeBox({a,b}) {
   return {x:(a[0]+b[0])/2,y:(a[1]+b[1])/2,w:Math.abs(a[0]-b[0]),h:Math.abs(a[1]-b[1])};
+}
+function currentBox() {
+  return Object.fromEntries(['x','y','w','h','angle'].map(key=>[key,$('cut-'+key).valueAsNumber]));
+}
+function setBox(values) {
+  for(const [key,value] of Object.entries(values)) {
+    $('cut-'+key).value=Number(value.toFixed(4));
+  }
+}
+function changeHandle(event) {
+  pointer=pointerPosition(event,{snap:false});
+  const updated=transformBox(drag.box,drag.handle,drag.a,pointer,event.shiftKey);
+  setBox(updated);
+  updateHint();
+  queueOverlayRender();
+  queueResult();
 }
 function shapePolygon(selection,report=false) {
   const values=selection?shapeBox(selection):{};
@@ -370,7 +582,8 @@ function applyShape() {
 function previewShape() {
   shapePreview=true;
   updateHint();
-  queueCanvasRender();
+  queueOverlayRender();
+  queueResult();
 }
 for(const input of $('shape-settings').querySelectorAll('input[type=number]')) {
   input.required=true;
@@ -378,14 +591,36 @@ for(const input of $('shape-settings').querySelectorAll('input[type=number]')) {
 }
 $('preview-shape').addEventListener('click',previewShape);
 $('apply-shape').addEventListener('click',applyShape);
+$('shape-apply').addEventListener('click',applyShape);
+$('shape-cancel').addEventListener('click',()=>{shapePreview=false;render(false);});
 $('editor').addEventListener('pointerdown',e=>{
+  if(!e.isPrimary) return;
+  if(e.button===1) {
+    e.preventDefault();
+    $('editor').setPointerCapture(e.pointerId);
+    drag={pan:true,screen:[e.clientX,e.clientY],box:zoomBox,matrix:$('editor').getScreenCTM()};
+    return;
+  }
   if(learning||e.button!==0) return;
-  $('editor').setPointerCapture(e.pointerId);const p=pointerPosition(e);pointer=p;
+  pause();
+  $('editor').setPointerCapture(e.pointerId);
+  $('editor').focus({preventScroll:true,focusVisible:false});
+  const raw=pointerPosition(e,{snap:false});
+  const handle=e.target.dataset.handle;
+  if(isShapeTool()&&shapePreview&&handle) {
+    drag={a:raw,handle,box:currentBox()};
+    lastSnap=null;
+    return;
+  }
+  const p=pointerPosition(e);
+  pointer=p;
   if(tool==='polyline') {
-    if(draftPoints.length>=3&&(distance(p,draftPoints[0])<.1||(!e.altKey&&distance(pointerPosition(e,{snap:false}),draftPoints[0])*Math.abs($('editor').getScreenCTM().a)<=8))) {
-      cutRegion();
+    const index=closestVertex(draftPoints,raw,(e.pointerType==='touch'?14:8)*editorScale());
+    if(index>=0&&!e.altKey) {
+      drag={vertexEdit:true,index,original:draftPoints[index],a:raw,moved:false};
       return;
     }
+    if(draftPoints.length>=3&&distance(p,draftPoints[0])<.1) return cutRegion();
     if(draftPoints.length>=LIMITS.vertices) return toast('Tối đa 64 điểm. Chọn cách cắt để hoàn tất.');
     if(!draftPoints.length||distance(draftPoints.at(-1),p)>=.1) draftPoints.push(p);
     render(false);
@@ -408,16 +643,62 @@ $('editor').addEventListener('pointerdown',e=>{
   }
 });
 $('editor').addEventListener('pointermove',e=>{
-  pointer=pointerPosition(e);$('pointer-label').textContent=`${pointer[0].toFixed(1)}, ${pointer[1].toFixed(1)} mm`;
-  if(drag) {
-    if(tool==='pan') {zoomBox={...drag.box,x:drag.box.x-(e.clientX-drag.screen[0])/drag.matrix.a,y:drag.box.y-(e.clientY-drag.screen[1])/drag.matrix.d};}
-    else drag.b=pointer;
+  if(!e.isPrimary) return;
+  hovering=true;
+  if(drag?.pan||tool==='pan'&&drag) {
+    const dx=(e.clientX-drag.screen[0])/drag.matrix.a;
+    const dy=(e.clientY-drag.screen[1])/drag.matrix.d;
+    zoomBox={...drag.box,x:drag.box.x-dx,y:drag.box.y-dy};
+    $('cursor-hud').hidden=true;
+    queueCanvasRender();
+    return;
   }
-  if(drag||draftPoints.length)queueCanvasRender();
+  if(drag?.handle) {
+    changeHandle(e);
+    updateHud(e);
+    return;
+  }
+  pointer=pointerPosition(e,{track:true});$('pointer-label').textContent=`${pointer[0].toFixed(1)}, ${pointer[1].toFixed(1)} mm`;
+  if(drag) {
+    if(drag.vertexEdit) {
+      if(distance(drag.a,pointerPosition(e,{snap:false}))>3*editorScale()) drag.moved=true;
+      if(drag.moved) draftPoints[drag.index]=pointer;
+    } else drag.b=pointer;
+  }
+  queueOverlayRender();
+  updateHud(e);
+});
+$('editor').addEventListener('pointerleave',()=>{
+  hovering=false;lastSnap=null;$('cursor-hud').hidden=true;$('pointer-label').textContent='— mm';queueOverlayRender();
 });
 $('editor').addEventListener('pointerup',e=>{
-  if(!drag) return;
+  if(!drag||!e.isPrimary) return;
   const d=drag;
+  if(d.pan) {
+    drag=null;
+    renderCanvases();
+    return;
+  }
+  $('cursor-hud').hidden=true;
+  if(d.handle) {
+    changeHandle(e);
+    drag=null;
+    return;
+  }
+  if(d.vertexEdit) {
+    drag=null;
+    if(!d.moved&&d.index===0&&draftPoints.length>=3) return cutRegion();
+    if(d.moved) {
+      const p=draftPoints[d.index];
+      if(draftPoints.some((q,i)=>i!==d.index&&distance(p,q)<.1)) {
+        draftPoints[d.index]=d.original;
+        toast('Hai đỉnh quá gần nhau.');
+      }
+    }
+    pointer=null;
+    render(false);
+    return;
+  }
   if(tool!=='pan')d.b=pointerPosition(e);
   drag=null;
   if(tool==='line') {
@@ -439,15 +720,21 @@ $('editor').addEventListener('pointerup',e=>{
     previewShape();
   }
 });
-$('editor').addEventListener('pointercancel',()=>{if(tool==='line')draftPoints=[];drag=null;renderCanvases();});
+$('editor').addEventListener('pointercancel',()=>{
+  if(tool==='line'&&!drag?.pan) draftPoints=[];
+  if(drag?.handle) setBox(drag.box);
+  if(drag?.vertexEdit) draftPoints[drag.index]=drag.original;
+  drag=null;
+  render(false);
+});
 function zoom(factor,pivot) {
-  const original=fitBox(initialState(lesson.paper));
+  const original=fitBox(state());
   if(zoomBox.width*factor<original.width/8||zoomBox.width*factor>original.width*4) return;
   const p=pivot||[zoomBox.x+zoomBox.width/2,zoomBox.y+zoomBox.height/2];
   zoomBox={x:p[0]-(p[0]-zoomBox.x)*factor,y:p[1]-(p[1]-zoomBox.y)*factor,width:zoomBox.width*factor,height:zoomBox.height*factor};renderCanvases();
 }
 $('editor').addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY>0?1.12:1/1.12,pointerPosition(e,{snap:false}));},{passive:false});
-document.querySelectorAll('[data-zoom]').forEach(button=>button.addEventListener('click',()=>{const value=button.dataset.zoom;if(value==='fit'){zoomBox=fitBox(initialState(lesson.paper));renderCanvases();}else zoom(value==='in'?1/1.2:1.2);}));
+document.querySelectorAll('[data-zoom]').forEach(button=>button.addEventListener('click',()=>{const value=button.dataset.zoom;if(value==='fit'){zoomBox=fitBox(state());renderCanvases();}else zoom(value==='in'?1/1.2:1.2);}));
 $('tool-buttons').addEventListener('click',e=>{const button=e.target.closest('[data-tool]');if(button)selectTool(button.dataset.tool);});
 $('fold-v').addEventListener('click',()=>{const b=worldBounds(state()),x=b.x+b.width/2;commit({type:'fold',a:[x,b.y],b:[x,b.y+b.height],side:-1,kind:$('fold-kind').value,note:'Gấp nửa phải sang trái theo đường giữa khung giấy hiện tại.'});});
 $('fold-h').addEventListener('click',()=>{const b=worldBounds(state()),y=b.y+b.height/2;commit({type:'fold',a:[b.x,y],b:[b.x+b.width,y],side:1,kind:$('fold-kind').value,note:'Gấp nửa dưới lên trên theo đường giữa khung giấy hiện tại.'});});
@@ -460,8 +747,19 @@ $('numeric-fold').addEventListener('click',()=>{
 });
 $('unfold-btn').addEventListener('click',()=>commit({type:'unfold',note:'Mở lần lượt các nếp gấp về mặt phẳng ban đầu.'}));
 for(const id of ['grid-toggle','snap-toggle','angle-toggle','grid-size','margin','mesh-toggle','fold-kind']) $(id).addEventListener('change',renderCanvases);
-$('preview-flat').addEventListener('click',()=>{previewFolded=false;$('preview-flat').classList.add('selected');$('preview-folded').classList.remove('selected');renderCanvases();});
-$('preview-folded').addEventListener('click',()=>{previewFolded=true;$('preview-folded').classList.add('selected');$('preview-flat').classList.remove('selected');renderCanvases();});
+function setPreview(folded) {
+  previewFolded=folded;
+  $('preview-flat').classList.toggle('selected',!folded);$('preview-folded').classList.toggle('selected',folded);
+  $('preview-flat').setAttribute('aria-pressed',String(!folded));$('preview-folded').setAttribute('aria-pressed',String(folded));
+  renderCanvases();
+}
+function toggleCreases() {
+  showCreases=!showCreases;$('crease-toggle').setAttribute('aria-pressed',String(showCreases));
+  if(showCreases&&previewFolded) setPreview(false); else renderCanvases();
+}
+$('preview-flat').addEventListener('click',()=>setPreview(false));
+$('preview-folded').addEventListener('click',()=>setPreview(true));
+$('crease-toggle').addEventListener('click',toggleCreases);
 $('undo-btn').addEventListener('click',()=>goto(lesson.cursor-1));$('redo-btn').addEventListener('click',()=>goto(lesson.cursor+1));
 $('prev-btn').addEventListener('click',()=>goto(lesson.cursor-1));$('next-btn').addEventListener('click',()=>goto(lesson.cursor+1));
 $('first-btn').addEventListener('click',()=>goto(0));$('last-btn').addEventListener('click',()=>goto(lesson.operations.length));
@@ -476,22 +774,52 @@ function playbackTick() {
 function play() {
   if(playTimer){pause();return;}
   if(!lesson.operations.length)return;
-  learning=true;if(lesson.cursor===lesson.operations.length)goto(0);
+  shapePreview=false;
+  draftPoints=[];
+  drag=null;
+  measurement=null;
+  setMobileResult(false);
+  learning=true;
+  if(playFromStart||lesson.cursor===lesson.operations.length)goto(0);
   $('play-btn').innerHTML=icon('pause');$('play-btn').setAttribute('aria-label','Tạm dừng');render(false);
   playTimer=setTimeout(playbackTick,Number($('play-speed').value));
 }
 $('play-btn').addEventListener('click',play);
 $('play-speed').addEventListener('change',()=>{if(playTimer){pause();play();}});
-$('play-mode').addEventListener('click',()=>{pause();learning=!learning;shapePreview=false;draftPoints=[];drag=null;if(learning)goto(0);else render(false);});
+$('play-mode').addEventListener('click',()=>{
+  pause();
+  learning=!learning;
+  shapePreview=false;
+  draftPoints=[];
+  drag=null;
+  $('cursor-hud').hidden=true;
+  if(learning) {
+    setMobileResult(false);
+    goto(0);
+  } else render(false);
+});
+$('learning-exit').addEventListener('click',()=>{if(learning)$('play-mode').click();});
 $('lesson-title').addEventListener('input',()=>{lesson.title=$('lesson-title').value.trim()||'Bài không tên';touch();});
-$('new-btn').addEventListener('click',()=>loadLesson(blank()));
-$('resize-paper').addEventListener('click',()=>{
+$('new-btn').addEventListener('click',()=>openLesson(blank()));
+$('resize-paper').addEventListener('click',async()=>{
   const w=Number($('paper-width').value),h=Number($('paper-height').value);
   if(!Number.isFinite(w)||!Number.isFinite(h)||w<50||w>500||h<50||h>500){toast('Kích thước giấy từ 50 đến 500 mm.',true);return;}
-  if(lesson.operations.length&&!confirm('Đổi kích thước sẽ tạo bài trống và thay bản nháp. Hãy lưu/xuất bài hiện tại trước. Tiếp tục?'))return;
-  loadLesson(blank({...lesson.paper,width:w,height:h}),{ask:false});
+  if(lesson.operations.length&&!await askConfirm({title:'Đổi kích thước giấy?',message:'Thao tác này tạo bài trống và thay bản nháp hiện tại. Hãy Lưu bài hoặc Xuất JSON trước nếu cần giữ lại.',ok:'Tạo bài trống',danger:true}))return;
+  openLesson(blank({...lesson.paper,width:w,height:h}),{ask:false});
 });
-for(const [id,key] of [['front-color','front'],['back-color','back']]) $(id).addEventListener('change',()=>{lesson.paper[key]=$(id).value;const compiled=compile(lesson);states=compiled.snapshots;touch();render(true);});
+function changePaperColors(front,back) {
+  if(learning) return;
+  lesson.paper={...lesson.paper,front,back};
+  // Snapshots share the same paper, but their geometry is independent.
+  for(const snapshot of states) snapshot.paper=lesson.paper;
+  $('front-color').value=front;
+  $('back-color').value=back;
+  touch();
+  render(true);
+}
+for(const id of ['front-color','back-color']) {
+  $(id).addEventListener('change',()=>changePaperColors($('front-color').value,$('back-color').value));
+}
 $('save-btn').addEventListener('click',async()=>{
   try {
     const payload=validateLesson(lesson),atRevision=revision,atDocument=documentToken,id=savedId||newID();
@@ -509,53 +837,253 @@ function download(blob,name) {
   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
 }
 function filename(ext) {return (lesson.title.replace(/[<>:"/\\|?*\x00-\x1f]/g,'').slice(0,80)||'ori-lesson')+'.'+ext;}
+// Build the printable document only while printing. User notes are text nodes.
+window.addEventListener('beforeprint',()=>{
+  if(!lesson) return;
+  pause();
+  const root=$('print-lesson');
+  root.replaceChildren();
+  const textBlock=(parent,tag,text)=>{
+    const block=document.createElement(tag);
+    block.textContent=text;
+    parent.append(block);
+  };
+  const header=document.createElement('header');
+  const title=document.createElement('div');
+  textBlock(title,'h1',lesson.title);
+  textBlock(title,'p',`ORI Studio · ${lesson.paper.width} × ${lesson.paper.height} mm · ${lesson.operations.length} bước`);
+  header.append(title);
+  header.insertAdjacentHTML('beforeend',thumbnail(states.at(-1),false));
+  root.append(header);
+  lesson.operations.forEach((op,index)=>{
+    const row=document.createElement('article');
+    const info=document.createElement('div');
+    textBlock(info,'h2',`${index+1}. ${labelFor(op)}`);
+    textBlock(info,'p',description(op));
+    row.insertAdjacentHTML('afterbegin',stepDiagram(states[index],op));
+    row.append(info);
+    row.insertAdjacentHTML('beforeend',thumbnail(states[index+1]));
+    root.append(row);
+  });
+});
+window.addEventListener('afterprint',()=>$('print-lesson').replaceChildren());
+$('print-btn').addEventListener('click',()=>window.print());
 $('export-btn').addEventListener('click',()=>{try{download(new Blob([JSON.stringify(validateLesson(lesson),null,2)],{type:'application/json'}),filename('json'));}catch(error){report(error);}});
 $('import-btn').addEventListener('click',()=>$('json-file').click());
 $('json-file').addEventListener('change',async e=>{
   const file=e.target.files[0];e.target.value='';if(!file)return;
-  try{if(file.size>2*1024*1024)throw new Error('File JSON tối đa 2 MB.');const value=JSON.parse(await file.text());if(loadLesson(value,{isDirty:true}))toast('Đã kiểm tra và nhập bài học.');}catch(error){report(error);}
+  try{if(file.size>2*1024*1024)throw new Error('File JSON tối đa 2 MB.');const value=JSON.parse(await file.text());if(await loadLesson(value,{isDirty:true}))toast('Đã kiểm tra và nhập bài học.');}catch(error){report(error);}
 });
-$('svg-export').addEventListener('click',()=>download(new Blob([exportSVG(state(),previewFolded)],{type:'image/svg+xml'}),filename('svg')));
+$('export-options').addEventListener('click',()=>{
+  pause();
+  $('output-dialog').showModal();
+});
+function outputArt() {
+  const lines=$('export-creases').checked&&!previewFolded
+    ? creaseSegments(lesson.operations,states,lesson.cursor) : [];
+  return exportSVG(state(),previewFolded,lines);
+}
+$('svg-export').addEventListener('click',()=>download(new Blob([outputArt()],{type:'image/svg+xml'}),filename('svg')));
 $('png-export').addEventListener('click',async()=>{
-  const url=URL.createObjectURL(new Blob([exportSVG(state(),previewFolded)],{type:'image/svg+xml'}));
+  const name=filename('png');
+  const size=Number($('png-size').value);
+  const white=$('png-white').checked;
+  const url=URL.createObjectURL(new Blob([outputArt()],{type:'image/svg+xml'}));
   try {
     const image=new Image();image.src=url;await image.decode();
     const canvas=document.createElement('canvas'),ratio=image.width/image.height;
-    canvas.width=ratio>=1?1600:Math.round(1600*ratio);canvas.height=ratio>=1?Math.round(1600/ratio):1600;
-    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+    canvas.width=ratio>=1?size:Math.max(1,Math.round(size*ratio));
+    canvas.height=ratio>=1?Math.max(1,Math.round(size/ratio)):size;
+    const ctx=canvas.getContext('2d');
+    if(white) {
+      ctx.fillStyle='#fff';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+    }
+    ctx.drawImage(image,0,0,canvas.width,canvas.height);
     const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-    if(!blob)throw new Error('Không xuất được PNG.');download(blob,filename('png'));
+    if(!blob)throw new Error('Không xuất được PNG.');download(blob,name);
   }catch(error){report(error);}finally{URL.revokeObjectURL(url);}
 });
 $('note-btn').addEventListener('click',()=>{if(!lesson.cursor)return;pause();$('note-input').value=lesson.operations[lesson.cursor-1].note||'';$('note-dialog').showModal();});
 $('note-save').addEventListener('click',()=>{if(lesson.cursor){lesson.operations[lesson.cursor-1].note=$('note-input').value.slice(0,1200);touch();render(true);}$('note-dialog').close();});
 $('help-btn').addEventListener('click',()=>{$('help-dialog').showModal();pause();});
 document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>$(b.dataset.close).close()));
+$('rename').addEventListener('click',()=>{
+  $('lesson-title').focus();
+  $('lesson-title').select();
+});
+$('lesson-title').addEventListener('change',()=>{$('lesson-title').value=lesson.title;});
+$('lesson-title').addEventListener('keydown',e=>{if(e.key==='Enter') e.currentTarget.blur();});
+for(const name of ['grid','snap']) {
+  $(name+'-btn').addEventListener('click',()=>$(name+'-toggle').click());
+}
+function setMobileResult(enabled) {
+  document.body.classList.toggle('show-result',enabled);
+  $('mobile-preview').setAttribute('aria-pressed',String(enabled));
+  $('mobile-preview').innerHTML=enabled?icon('workspace')+'Bàn gấp & cắt':icon('eye')+'Thành phẩm';
+}
+$('mobile-preview').addEventListener('click',()=>{
+  setMobileResult(!document.body.classList.contains('show-result'));
+  renderCanvases();
+});
+$('settings-btn').addEventListener('click',()=>{
+  const opened=document.body.classList.toggle('settings-open');
+  $('settings-btn').setAttribute('aria-expanded',String(opened));
+});
+function expandEditor(on) {
+  document.body.classList.toggle('expanded',on);
+  $('expand-editor').setAttribute('aria-pressed',String(on));
+  $('expand-editor').title=on?'Thu gọn bàn giấy':'Mở rộng bàn giấy';
+  $('expand-editor').setAttribute('aria-label',$('expand-editor').title);
+  queueCanvasRender();
+}
+$('expand-editor').addEventListener('click',()=>expandEditor(!document.body.classList.contains('expanded')));
+new ResizeObserver(queueCanvasRender).observe($('editor-wrap'));
+window.matchMedia('(max-width:720px)').addEventListener('change',()=>{
+  setMobileResult(false);
+  expandEditor(false);
+});
+const paperColors=[
+  ['Đỏ đất','#e66546','#fa9671'],['Vàng nghệ','#e4a435','#ffdc87'],
+  ['Xanh ngọc','#378a79','#87c8ac'],['Xanh biển','#477cb1','#98c2e4'],
+  ['Tím hoa cà','#9677b3','#c7b6e1'],['Hồng mẫu đơn','#cd517a','#f3a9be']
+];
+for(const [label,front,back] of [...paperColors,['Chọn màu mặt trước']]) {
+  const swatch=document.createElement('button');
+  swatch.title=label;
+  swatch.setAttribute('aria-label',label);
+  if(front) {
+    swatch.style.setProperty('--front',front);
+    swatch.dataset.color=front;
+  }
+  swatch.addEventListener('click',()=>{
+    if(learning) return;
+    if(!front) return $('front-color').click();
+    changePaperColors(front,back);
+  });
+  $('palette').append(swatch);
+}
+// The viewer has its own camera. Export coordinates always remain in paper millimetres.
+let viewerScale=1,viewerAngle=0,viewerOffset=[0,0],viewerDrag=null,viewerBounds;
+const viewer=$('large-preview');
+function updateViewer() {
+  const base=viewerBounds;
+  const size=Math.max(base.width,base.height)/viewerScale;
+  const cx=base.x+base.width/2,cy=base.y+base.height/2;
+  const box={x:cx-size/2-viewerOffset[0],y:cy-size/2-viewerOffset[1],width:size,height:size};
+  viewer.setAttribute('viewBox',`${box.x} ${box.y} ${size} ${size}`);
+  viewer.querySelector('[data-art]').setAttribute('transform',`rotate(${viewerAngle} ${cx} ${cy})`);
+  $('viewer-reset').textContent=Math.round(viewerScale*100)+'%';
+}
+function resetViewer() {
+  viewerScale=1;
+  viewerAngle=0;
+  viewerOffset=[0,0];
+  viewerDrag=null;
+  updateViewer();
+}
+$('expand-preview').addEventListener('click',()=>{
+  pause();
+  const {snapshot,invalid}=previewResult();
+  if(invalid) return;
+  viewerBounds=fitBox(snapshot,previewFolded);
+  $('viewer-title').textContent=shapePreview?'Xem trước · '+lesson.title:lesson.title;
+  $('viewer').showModal();
+  const creases=showCreases&&!previewFolded?creaseSegments(lesson.operations,states,lesson.cursor):[];
+  renderSVG(viewer,snapshot,{folded:previewFolded,creases});
+  const art=document.createElementNS(viewer.namespaceURI,'g');
+  art.dataset.art='';
+  art.append(...viewer.children);
+  viewer.append(art);
+  resetViewer();
+});
+function zoomViewer(factor) {
+  viewerScale=Math.max(.5,Math.min(6,viewerScale*factor));
+  updateViewer();
+}
+$('viewer-plus').onclick=()=>zoomViewer(1.25);
+$('viewer-minus').onclick=()=>zoomViewer(.8);
+$('viewer-reset').onclick=resetViewer;
+$('viewer-bg').onclick=()=>viewer.classList.toggle('dark');
+$('viewer-rotate').onclick=()=>{viewerAngle=(viewerAngle+90)%360;updateViewer();};
+viewer.addEventListener('wheel',e=>{e.preventDefault();zoomViewer(e.deltaY>0?.9:1/.9);},{passive:false});
+viewer.onpointerdown=e=>{
+  viewer.setPointerCapture(e.pointerId);
+  viewerDrag={x:e.clientX,y:e.clientY,offset:viewerOffset};
+};
+viewer.onpointermove=e=>{
+  if(!viewerDrag)return;
+  const {x,y,offset}=viewerDrag,scale=viewer.getScreenCTM().a;
+  viewerOffset=[offset[0]+(e.clientX-x)/scale,offset[1]+(e.clientY-y)/scale];
+  updateViewer();
+};
+viewer.onlostpointercapture=()=>{viewerDrag=null;};
 $('studio-tab').addEventListener('click',()=>window.scrollTo({top:0,behavior:'smooth'}));
+function filterLibrary() {
+  const normalize=text=>text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('đ','d');
+  const query=normalize($('library-search').value.trim());
+  let matches=0;
+  for(const id of ['saved-list','template-list']) {
+    const list=$(id);
+    let count=0;
+    for(const card of list.querySelectorAll('.lesson-card')) {
+      card.hidden=!normalize(card.querySelector('h4').textContent).includes(query);
+      if(!card.hidden) count++;
+    }
+    matches+=count;
+    list.parentElement.hidden=count===0&&(id==='template-list'||!!query);
+  }
+  $('no-matches').hidden=matches>0;
+}
+$('library-search').addEventListener('input',filterLibrary);
+let libraryRequest=0;
 async function openLibrary() {
+  const request=++libraryRequest;
+  $('library-search').value='';
   pause();$('template-list').replaceChildren();$('saved-list').replaceChildren();
   for(const item of templates) lessonCard(item,$('template-list'));
+  filterLibrary();
   $('library-dialog').showModal();
   try {
     const saved=(await listLessons()).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+    if(request!==libraryRequest)return;
     if(!saved.length){const p=document.createElement('p');p.className='muted';p.textContent='Chưa có bài được lưu.';$('saved-list').append(p);}
     for(const item of saved) {
       try {lessonCard(item.lesson,$('saved-list'),item.id);}catch(error){console.warn('Skipped invalid saved lesson',error);}
     }
+    filterLibrary();
   }catch(error){report(error);}
 }
 function lessonCard(item,parent,id=null) {
   const {validated,snapshots}=compile(item),card=document.createElement('article');card.className='lesson-card';
-  card.innerHTML=thumbnail(snapshots.at(-1),false);
+  card.innerHTML=thumbnail(snapshots.at(-1),validated.operations.every(op=>op.type==='fold'));
   const h=document.createElement('h4');h.textContent=validated.title;card.append(h);
   const p=document.createElement('p');p.textContent=item.description||`${item.operations.length} bước · ${item.paper.width} × ${item.paper.height} mm`;card.append(p);
   const row=document.createElement('div');row.className='lesson-card-actions';
-  const open=document.createElement('button');open.textContent='Mở bài ↗';open.addEventListener('click',()=>{if(loadLesson(validated,{id}))$('library-dialog').close();});row.append(open);
+  const open=document.createElement('button');open.textContent='Mở bài ↗';open.addEventListener('click',async()=>{if(await openLesson(validated,{id}))$('library-dialog').close();});row.append(open);
   if(id) {
+    const copy=document.createElement('button');
+    copy.textContent='Nhân bản';
+    copy.addEventListener('click',async()=>{
+      copy.disabled=true;
+      const request=libraryRequest;
+      try {
+        const cloneId=newID();
+        const duplicate={...validated,title:validated.title.slice(0,109)+' · Bản sao'};
+        await saveLesson({id:cloneId,updatedAt:new Date().toISOString(),lesson:duplicate});
+        if(request===libraryRequest) {
+          lessonCard(duplicate,parent,cloneId);
+          parent.prepend(parent.lastElementChild);
+          filterLibrary();
+        }
+      } catch(error) {report(error);}
+      finally {copy.disabled=false;}
+    });
+    row.append(copy);
     const remove=document.createElement('button');remove.className='delete';remove.textContent='Xóa';
     remove.addEventListener('click',async()=>{
-      if(!confirm('Xóa bài này khỏi thư viện? Không có thùng rác; hãy xuất JSON trước nếu cần.'))return;
-      try{await deleteLesson(id);if(savedId===id){savedId=null;dirty=true;scheduleDraft();}card.remove();toast('Đã xóa bài khỏi thư viện.');}catch(error){report(error);}
+      if(!await askConfirm({title:'Xóa bài khỏi thư viện?',message:`“${validated.title}” sẽ bị xóa vĩnh viễn, không có thùng rác. Hãy Xuất JSON trước nếu cần giữ lại.`,ok:'Xóa bài',danger:true}))return;
+      try{await deleteLesson(id);if(savedId===id){savedId=null;dirty=true;scheduleDraft();}card.remove();filterLibrary();toast('Đã xóa bài khỏi thư viện.');}catch(error){report(error);}
     });row.append(remove);
   }
   card.append(row);parent.append(card);
@@ -609,11 +1137,11 @@ function updateImage() {
   }catch(error){$('image-status').textContent=error.message;const ctx=$('mask-preview').getContext('2d');ctx.clearRect(0,0,320,320);}
 }
 for(const id of ['threshold','image-resolution','image-invert','image-symmetry']) $(id).addEventListener('input',updateImage);
-$('generate-lesson').addEventListener('click',()=>{
+$('generate-lesson').addEventListener('click',async()=>{
   if(!imageMask)return;
   try {
     generated=planSilhouette(imageMask,{symmetric:$('image-symmetry').checked,size:200,title:'Silhouette từ ảnh'});
-    if(loadLesson(generated,{isDirty:true})) { $('image-dialog').close();toast(`Đã tạo ${generated.operations.length} bước. Mở chế độ học để xem từ đầu.`);}
+    if(await loadLesson(generated,{isDirty:true})) { $('image-dialog').close();toast(`Đã tạo ${generated.operations.length} bước. Mở chế độ học để xem từ đầu.`);}
   }catch(error){report(error);}
 });
 $('camera-start').addEventListener('click',async()=>{
@@ -631,31 +1159,50 @@ window.addEventListener('pagehide',()=>{stopCamera();pause();flushDraft();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){pause();stopCamera();flushDraft();}});
 window.addEventListener('keydown',e=>{
   const typing=['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)||document.activeElement?.isContentEditable;
-  if(regionDialog.open)return;
-  if(e.key==='Escape'){shapePreview=false;draftPoints=[];drag=null;measurement=null;pause();render(false);return;}
   if(document.querySelector('dialog[open]'))return;
+  if(e.key==='Escape'&&document.body.classList.contains('expanded')&&!shapePreview&&!draftPoints.length&&!drag) {
+    expandEditor(false);
+    return;
+  }
+  if(e.key==='Escape'){shapePreview=false;draftPoints=[];drag=null;measurement=null;pause();render(false);return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();$('save-btn').click();return;}
+  if(e.key==='Enter'&&!learning&&isShapeTool()&&shapePreview&&
+    (document.activeElement===$('editor')||document.activeElement===document.body||document.activeElement?.tagName==='INPUT'&&$('shape-settings').contains(document.activeElement))){e.preventDefault();applyShape();return;}
   if(typing)return;
+  if(e.code==='Space'&&document.activeElement?.tagName==='BUTTON'&&document.activeElement.matches(':focus-visible'))return;
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();goto(lesson.cursor+(e.shiftKey?1:-1));return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();goto(lesson.cursor+1);return;}
-  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.ctrlKey||e.metaKey||(e.altKey&&!(shapePreview&&e.key.startsWith('Arrow'))))return;
   if(!learning&&tool==='polyline'&&draftPoints.length) {
     if(e.key==='Backspace'){e.preventDefault();removePoint();return;}
     if(e.key==='Enter'){e.preventDefault();finishPath();return;}
   }
   if(e.code==='Space'){e.preventDefault();play();return;}
+  if(isShapeTool()&&shapePreview&&!learning&&e.key.startsWith('Arrow')) {
+    e.preventDefault();
+    const delta=e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
+    const {x,y}=currentBox();
+    setBox({x:x+delta*((e.key==='ArrowRight')-(e.key==='ArrowLeft')),
+            y:y+delta*((e.key==='ArrowDown')-(e.key==='ArrowUp'))});
+    previewShape();
+    return;
+  }
   if(e.key==='ArrowLeft'){e.preventDefault();goto(lesson.cursor-1);return;}
   if(e.key==='ArrowRight'){e.preventDefault();goto(lesson.cursor+1);return;}
+  if(e.key==='?'){$('help-btn').click();return;}
+  const key=e.key.toLowerCase();
+  if(key==='g'){$('grid-toggle').checked=!$('grid-toggle').checked;renderCanvases();toast($('grid-toggle').checked?'Đã bật lưới & thước.':'Đã tắt lưới & thước.');return;}
+  if(key==='n'){toggleCreases();return;}
   const tools={l:'line',p:'polyline',f:'fold',r:'rect',t:'triangle',c:'ellipse',m:'measure',h:'pan'};
-  if(tools[e.key.toLowerCase()])selectTool(tools[e.key.toLowerCase()]);
+  if(tools[key])selectTool(tools[key]);
 });
 async function init() {
   document.body.inert=true;resetImage();
   try {
     const draft=await getDraft();
-    if(draft?.lesson){loadLesson(draft.lesson,{ask:false,id:typeof draft.savedId==='string'?draft.savedId:null,isDirty:Boolean(draft.dirty)});}
-    else loadLesson({...templates[0],title:'Hoa giấy bốn cánh',cursor:5},{ask:false});
-  }catch(error){loadLesson(blank(),{ask:false});toast('Không khôi phục được bản nháp. Bạn có thể nhập bản JSON đã xuất.',true);console.warn(error);}
+    if(draft?.lesson){await loadLesson(draft.lesson,{ask:false,id:typeof draft.savedId==='string'?draft.savedId:null,isDirty:Boolean(draft.dirty)});}
+    else await loadLesson({...flower,cursor:flower.operations.length-1},{ask:false});
+  }catch(error){await loadLesson(blank(),{ask:false});toast('Không khôi phục được bản nháp. Bạn có thể nhập bản JSON đã xuất.',true);console.warn(error);}
   document.body.inert=false;
   if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(error=>console.warn('Offline cache unavailable',error));
 }

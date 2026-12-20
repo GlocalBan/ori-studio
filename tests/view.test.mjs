@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DEFAULT_PAPER,initialState,applyOperation} from '../src/engine.js';
+import {creaseSegments,snapIndicator,dimensionBadge,operationOverlay,exportSVG,flapTransform} from '../src/view.js';
+import {applyMatrix} from '../src/geometry.js';
+import {transformBox} from '../src/handles.js';
+import {templates} from '../src/templates.js';
+
+const snapshots=ops=>ops.reduce((list,op)=>[...list,applyOperation(list.at(-1),op)],[initialState(DEFAULT_PAPER)]);
+const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,`${a} ~= ${b}`);
+const span=seg=>[Math.min(seg.a[0],seg.b[0]),Math.max(seg.a[0],seg.b[0]),Math.min(seg.a[1],seg.b[1]),Math.max(seg.a[1],seg.b[1])];
+
+test('creases of two half folds map back to full-length centre lines in flat paper space',()=>{
+  const snow=templates.find(t=>t.id==='snow');
+  const states=snapshots(snow.operations);
+  const creases=creaseSegments(snow.operations,states);
+  const vertical=creases.filter(c=>Math.abs(c.a[0]-100)<1e-6&&Math.abs(c.b[0]-100)<1e-6);
+  const horizontal=creases.filter(c=>Math.abs(c.a[1]-100)<1e-6&&Math.abs(c.b[1]-100)<1e-6);
+  assert.equal(vertical.length,1);
+  const [,, y0,y1]=span(vertical[0]);close(y0,0);close(y1,200);
+  assert.equal(horizontal.length,2);
+  const covered=horizontal.map(span).sort((p,q)=>p[0]-q[0]);
+  close(covered[0][0],0);close(covered[0][1],100);close(covered[1][0],100);close(covered[1][1],200);
+  // The flipped layer shows the opposite crease type when the sheet is opened.
+  assert.deepEqual(horizontal.map(c=>c.kind).sort(),['mountain','valley']);
+});
+
+test('creases respect the cursor and ignore non-fold steps',()=>{
+  const snow=templates.find(t=>t.id==='snow');
+  const states=snapshots(snow.operations);
+  assert.equal(creaseSegments(snow.operations,states,0).length,0);
+  assert.equal(creaseSegments(snow.operations,states,1).length,1);
+});
+
+test('fold preview draws the landing ghost and a curved flip arrow',()=>{
+  const svg=operationOverlay({type:'fold',a:[100,0],b:[100,200],side:-1,kind:'valley'},initialState(DEFAULT_PAPER));
+  assert.match(svg,/stroke-dasharray="1\.6 1\.2"/);
+  assert.match(svg,/Q/);
+});
+
+test('the moving flap projects onto the crease halfway through a fold',()=>{
+  for(const [time,x] of [[0,160],[.5,100],[1,40]]) {
+    const matrix=flapTransform([100,0],[100,200],time);
+    const [u,v]=applyMatrix(matrix,[160,70]);
+    close(u,x);close(v,70);
+    close(applyMatrix(matrix,[100,35])[0],100);
+  }
+});
+
+test('resizing a rotated cutter preserves its opposite corner and Shift locks the ratio',()=>{
+  const box={x:100,y:100,w:40,h:20,angle:90};
+  const resized=transformBox(box,'2',[90,120],[80,140],false);
+  close(resized.w,60);close(resized.h,30);
+  close(resized.x+resized.h/2,110);close(resized.y-resized.w/2,80);
+  const locked=transformBox(box,'2',[90,120],[95,160],true);
+  close(locked.w,80);close(locked.h,40);
+  close(locked.x+locked.h/2,110);close(locked.y-locked.w/2,80);
+});
+
+test('overlay helpers escape text and stay out of exported SVG',()=>{
+  assert.match(dimensionBadge(0,0,'<b>',1),/&lt;b&gt;/);
+  assert.match(snapIndicator({point:[1,2],kind:'vertex'},1),/rotate\(45 1 2\)/);
+  assert.equal(snapIndicator(null),'');
+  const exported=exportSVG(initialState(DEFAULT_PAPER));
+  assert.doesNotMatch(exported,/filter|feTurbulence|data-overlay/);
+});

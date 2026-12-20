@@ -1,7 +1,21 @@
-import {pathData,rect,clipHalfPlane,ccw} from './geometry.js';
+import {pathData,rect,clipHalfPlane,ccw,cross,applyMatrix,inverse,reflection,distance} from './geometry.js';
 import {worldPolygon,worldBounds} from './engine.js';
 export const escapeHTML = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ICONS={
+  print:'M6 8V3h12v5 M6 17H3V8h18v9h-3 M6 14h12v7H6Z M17 11h1',
+  plus:'M5 12h14 M12 5v14',
+  library:'M3 3v18h4V3Z M10 3v18h3V3Z M15 5l3-1 4 16-3 1Z',
+  image:'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2Z M3 17l5-5 4 4 4-6 5 6 M10 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0',
+  help:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0 M9 9a3 3 0 1 1 4.5 2.6Q12 12.4 12 14 M12 17h.01',
+  workspace:'M3 13V4h9 M21 11v9H10 M3 17v3h3 M18 4h3v3 M8 8h8v8H8Z',
+  layers:'M2 7l10-5 10 5-10 5Z M2 12l10 5 10-5 M2 17l10 5 10-5',
+  grid:'M3 3h18v18H3Z M9 3v18 M15 3v18 M3 9h18 M3 15h18',
+  magnet:'M4 4h5v10a3 3 0 0 0 6 0V4h5v10a8 8 0 0 1-16 0Z M4 9h5 M15 9h5',
+  expand:'M14 3h7v7 M21 3l-7 7 M3 14v7h7 M3 21l7-7',
+  timeline:'M3 5h18v14H3Z M9 5v14 M15 5v14',
+  sliders:'M3 7h10 M17 7h4 M3 17h4 M11 17h10 M17 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M11 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  eye:'M2 12Q12-4 22 12 12 28 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  rotate:'M21 10a9 9 0 1 0-3 9 M21 4v6h-6',contrast:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 3v18 M15 4v16 M18 6v12',
   line:'M4 20 20 4 M3 17v4h4 M17 3h4v4',polyline:'M3 17 9 6l6 12 6-11',
   fold:'M3 5h18v14H3z M3 5l9 14L21 5 M12 5v14',
   square:'M5 5h14v14H5z',triangle:'M12 4 21 20H3Z',circle:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
@@ -12,8 +26,10 @@ const ICONS={
   save:'M5 3h12l4 4v14H3V3Z M7 3v6h10V3 M7 21v-8h10v8',
   upload:'M12 16V3 M7 8l5-5 5 5 M4 15v6h16v-6',download:'M12 3v13 M7 11l5 5 5-5 M4 16v5h16v-5',
   fit:'M9 3H3v6 M15 3h6v6 M21 15v6h-6 M9 21H3v-6',
-  play:'m8 4 12 8-12 8Z',pause:'M8 4v16 M16 4v16',prev:'m15 5-8 7 8 7',next:'m9 5 8 7-8 7',first:'M5 4v16 M19 5l-9 7 9 7',last:'M19 4v16 M5 5l9 7-9 7',
-  edit:'m4 16 12-12 4 4L8 20H4Z M13 7l4 4',camera:'M3 7h4l2-3h6l2 3h4v14H3Z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0'
+  play:'M8 4.5 19 12 8 19.5Z',pause:'M8 4v16 M16 4v16',prev:'m15 5-8 7 8 7',next:'m9 5 8 7-8 7',first:'M5 4v16 M19 5l-9 7 9 7',last:'M19 4v16 M5 5l9 7-9 7',
+  edit:'m4 16 12-12 4 4L8 20H4Z M13 7l4 4',camera:'M3 7h4l2-3h6l2 3h4v14H3Z M16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+  scissors:'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z M8.1 7.9 20 20 M8.1 16.1 20 4',
+  sheet:'M5 3h14v18H5Z'
 };
 export const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]||ICONS.fold}"/></svg>`;
 export function hydrateIcons(root=document) {
@@ -24,8 +40,9 @@ export function hydrateIcons(root=document) {
 }
 export function fitBox(state,folded=true) {
   const b=folded?worldBounds(state):{x:0,y:0,width:state.paper.width,height:state.paper.height};
-  const size=Math.max(b.width,b.height,30),pad=size*.18;
-  return {x:b.x-pad,y:b.y-pad,width:Math.max(b.width,30)+pad*2,height:Math.max(b.height,30)+pad*2};
+  const size=Math.max(b.width,b.height,30),pad=size*(folded?.18:.12);
+  return {x:b.x-pad-Math.max(0,30-b.width)/2,y:b.y-pad-Math.max(0,30-b.height)/2,
+    width:Math.max(b.width,30)+pad*2,height:Math.max(b.height,30)+pad*2};
 }
 function paths(state,folded,mesh=false) {
   const groups=[];
@@ -42,58 +59,259 @@ function paths(state,folded,mesh=false) {
   return groups.map(g=>`<path d="${g.d}" fill="${g.fill}" fill-rule="nonzero"${mesh?' stroke="#745f50" stroke-width=".22"':''}/>`).join('');
 }
 
+/* Paper material: two soft shadows (contact + ambient) and a fine fibre grain,
+   all expressed in millimetres so the texture scales with the sheet. UI only. */
+function paperFilter(id) {
+  return `<filter id="${id}" x="-12%" y="-12%" width="124%" height="130%" color-interpolation-filters="sRGB">`+
+    `<feGaussianBlur in="SourceAlpha" stdDeviation="2.2" result="ambientBlur"/><feOffset in="ambientBlur" dy="2.2" result="ambientOffset"/>`+
+    `<feFlood flood-color="#1d3328" flood-opacity=".18"/><feComposite in2="ambientOffset" operator="in" result="ambient"/>`+
+    `<feGaussianBlur in="SourceAlpha" stdDeviation=".3" result="contactBlur"/><feOffset in="contactBlur" dy=".35" result="contactOffset"/>`+
+    `<feFlood flood-color="#1d3328" flood-opacity=".24"/><feComposite in2="contactOffset" operator="in" result="contact"/>`+
+    `<feTurbulence type="fractalNoise" baseFrequency="1.15" numOctaves="2" seed="11" result="noise"/>`+
+    `<feColorMatrix in="noise" type="matrix" values="0 0 0 0 .13  0 0 0 0 .2  0 0 0 0 .16  .16 0 0 0 -.058" result="grain"/>`+
+    `<feComposite in="grain" in2="SourceAlpha" operator="in" result="grainIn"/>`+
+    `<feMerge><feMergeNode in="ambient"/><feMergeNode in="contact"/><feMergeNode in="SourceGraphic"/><feMergeNode in="grainIn"/></feMerge></filter>`;
+}
+
+/** Fold creases in flat (unfolded) paper coordinates, for every fold before `cursor`.
+ *  Pieces are convex, so each crease clips to one segment per crossed layer.
+ *  A layer seen from its back shows the opposite crease type on the front face. */
+export function creaseSegments(operations,states,cursor=operations.length) {
+  const out=[];
+  for(let i=0;i<Math.min(cursor,operations.length);i++) {
+    const op=operations[i];
+    if(op.type!=='fold'||!states[i]) continue;
+    for(const piece of states[i].pieces) {
+      let a,b;
+      try {const inv=inverse(piece.matrix);a=applyMatrix(inv,op.a);b=applyMatrix(inv,op.b);}catch{continue;}
+      const segment=clipLineToConvex(piece.polygon,a,b);
+      if(!segment||distance(segment[0],segment[1])<.5) continue;
+      const m=piece.matrix,flipped=m[0]*m[3]-m[1]*m[2]<0;
+      const kind=flipped?(op.kind==='mountain'?'valley':'mountain'):op.kind;
+      out.push({a:segment[0],b:segment[1],kind});
+    }
+  }
+  return out;
+}
+function clipLineToConvex(poly,a,b) {
+  const dx=b[0]-a[0],dy=b[1]-a[1],len2=dx*dx+dy*dy;
+  if(len2<1e-12) return null;
+  const ts=[];
+  for(let i=0;i<poly.length;i++) {
+    const p=poly[i],q=poly[(i+1)%poly.length],dp=cross(a,b,p),dq=cross(a,b,q);
+    if(Math.abs(dp)<1e-9) ts.push(((p[0]-a[0])*dx+(p[1]-a[1])*dy)/len2);
+    if((dp<-1e-9&&dq>1e-9)||(dp>1e-9&&dq<-1e-9)) {
+      const t=dp/(dp-dq),x=p[0]+t*(q[0]-p[0]),y=p[1]+t*(q[1]-p[1]);
+      ts.push(((x-a[0])*dx+(y-a[1])*dy)/len2);
+    }
+  }
+  if(ts.length<2) return null;
+  const lo=Math.min(...ts),hi=Math.max(...ts);
+  if(hi-lo<1e-9) return null;
+  return [[a[0]+lo*dx,a[1]+lo*dy],[a[0]+hi*dx,a[1]+hi*dy]];
+}
+function creaseMarkup(creases,clipId,width) {
+  if(!creases.length) return '';
+  const w=Math.max(.35,width*.0024);
+  const lines=creases.map(({a,b,kind})=>{
+    const dash=kind==='mountain'?`${w*9} ${w*2.6} ${w*1.6} ${w*2.6}`:`${w*6.5} ${w*3.2}`;
+    return `<path d="M${a}L${b}" stroke="${kind==='mountain'?'#7a3b2a':'#1f3a2e'}" stroke-opacity="${kind==='mountain'?.55:.5}" stroke-width="${w}" stroke-dasharray="${dash}" stroke-linecap="round"/>`;
+  }).join('');
+  return `<g clip-path="url(#${clipId})" pointer-events="none">${lines}</g>`;
+}
+
 let uid=0;
 export function renderSVG(svg,state,options={}) {
-  const {folded=true,grid=false,gridSize=10,margin=0,mesh=false,box=fitBox(state,folded),overlay='',paperGuide=false}=options;
+  const {folded=true,grid=false,gridSize=10,margin=0,mesh=false,box=fitBox(state,folded),overlay='',paperGuide=false,creases=[],texture=true}=options;
   const id='g'+(++uid),w=state.paper.width,h=state.paper.height;
-  const view=`${box.x} ${box.y} ${box.width} ${box.height}`;
-  svg.setAttribute('viewBox',view);
-  let guides='';
+  svg.setAttribute('viewBox',`${box.x} ${box.y} ${box.width} ${box.height}`);
+  let defs=texture?paperFilter(id+'-paper'):'',guides='';
+  const scale=box.height/Math.max(1,svg.clientHeight);
+  const pixel=Math.max(scale,box.width/Math.max(1,svg.clientWidth));
   if(grid) {
-    const tick=Math.max(10,gridSize*2);
-    const dot=Math.min(.43,gridSize*.13);
-    guides=`<defs><pattern id="${id}" width="${gridSize}" height="${gridSize}" patternUnits="userSpaceOnUse"><circle cx="0" cy="0" r="${dot}" fill="#b6c1b1"/></pattern></defs><rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" fill="url(#${id})"/>`;
-    for(let x=0;x<=w;x+=tick) guides+=`<path d="M${x},-6v-3" stroke="#a6b09f" stroke-width=".4"/><text x="${x}" y="-12" fill="#8b9781" text-anchor="middle" font-size="3.4">${x}</text>`;
-    for(let y=0;y<=h;y+=tick) guides+=`<path d="M-6,${y}h-3" stroke="#a6b09f" stroke-width=".4"/><text x="-12" y="${y+1.3}" fill="#8b9781" text-anchor="end" font-size="3.4">${y}</text>`;
+    // Pad the dot field to cover the full viewport, including wide monitors.
+    const width=svg.clientWidth*pixel,height=svg.clientHeight*pixel;
+    const left=box.x+(box.width-width)/2,top=box.y+(box.height-height)/2;
+    const step=gridSize*Math.max(1,Math.ceil(pixel*7/gridSize));
+    const tick=step*Math.ceil(36*pixel/step);
+    defs+=`<pattern id="${id}-grid" width="${step}" height="${step}" x="${-step/2}" y="${-step/2}" patternUnits="userSpaceOnUse"><circle cx="${step/2}" cy="${step/2}" r="${.85*pixel}" fill="#b6c2ba"/></pattern>`;
+    guides=`<rect x="${left}" y="${top}" width="${width}" height="${height}" fill="url(#${id}-grid)"/>`;
+    const ruler=(horizontal)=>{
+      const start=horizontal?left:top,extent=horizontal?width:height;
+      let marks='';
+      for(let i=Math.ceil((start+25*pixel)/tick);i*tick<start+extent-9*pixel;i++) {
+        const p=i*tick;
+        const [x,y]=horizontal?[p,top+12*pixel]:[left+12*pixel,p];
+        const rotation=horizontal?'':` transform="rotate(-90 ${x} ${y})"`;
+        marks+=`<text x="${x}" y="${y}"${rotation}>${p}</text>`;
+      }
+      return marks;
+    };
+    guides+=`<g fill="#64776d" font-size="${10*pixel}" text-anchor="middle">${ruler(true)}${ruler(false)}</g>`;
   }
-  if(paperGuide) guides+=`<path d="${pathData(rect(0,0,w,h))}" fill="none" stroke="#b9c6af" stroke-width=".45" stroke-dasharray="2 2"/>`;
-  const inner=margin>0&&margin*2<Math.min(w,h)?`<path d="${pathData(rect(margin,margin,w-margin,h-margin))}" fill="none" stroke="#6e8566" stroke-width=".35" stroke-dasharray="2 2" opacity=".5"/>`:'';
-  svg.innerHTML=guides+`<g style="filter:drop-shadow(0px 2px 2.5px #23392719)">${paths(state,folded,mesh)}</g>`+inner+overlay;
+  if(paperGuide) guides+=`<path d="${pathData(rect(0,0,w,h))}" fill="none" stroke="#9faf9e" stroke-width="${pixel}" stroke-dasharray="${4*pixel} ${4*pixel}"/>`;
+  const inner=margin>0&&margin*2<Math.min(w,h)?`<path d="${pathData(rect(margin,margin,w-margin,h-margin))}" fill="none" stroke="#566e53" stroke-width="${.8*pixel}" stroke-dasharray="${3*pixel} ${3*pixel}" opacity=".45"/>`:'';
+  const paper=paths(state,folded,mesh);
+  let creaseLayer='';
+  // Use one continuous light gradient across the entire sheet to avoid
+  // seams along the convex decomposition of cuts.
+  let finish='';
+  if(texture) {
+    defs+=`<linearGradient id="${id}-light" x1="0" y1="0" x2=".72" y2="1"><stop stop-color="#fff5d6" stop-opacity=".23"/><stop offset=".52" stop-color="#fff" stop-opacity=".015"/><stop offset="1" stop-color="#411707" stop-opacity=".105"/></linearGradient><clipPath id="${id}-mask">${paper}</clipPath>`;
+    const b=folded?worldBounds(state):{x:0,y:0,width:w,height:h};
+    finish=`<rect x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" fill="url(#${id}-light)" clip-path="url(#${id}-mask)"/>`;
+  }
+  if(creases.length&&!folded) {
+    if(!texture) defs+=`<clipPath id="${id}-mask">${paper}</clipPath>`;
+    creaseLayer=creaseMarkup(creases,id+'-mask',Math.max(w,h));
+    if(texture&&creases.length<120) {
+      const depth=Math.min(w,h)*.065;
+      defs+=`<linearGradient id="${id}-ridge" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="#60240d" stop-opacity="0"/>
+        <stop offset=".49" stop-color="#60240d" stop-opacity=".14"/>
+        <stop offset=".5" stop-color="#fff4de" stop-opacity=".28"/>
+        <stop offset="1" stop-color="#fff4de" stop-opacity="0"/>
+      </linearGradient>`;
+      const ridges=creases.map(({a,b,kind})=>{
+        const angle=Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI;
+        const sign=kind==='mountain'?1:-1;
+        return `<rect x="0" y="${-depth}" width="${distance(a,b)}" height="${depth*2}" fill="url(#${id}-ridge)" transform="translate(${a}) rotate(${angle}) scale(1 ${sign})"/>`;
+      });
+      finish+=`<g clip-path="url(#${id}-mask)">${ridges.join('')}</g>`;
+    }
+  }
+  svg.innerHTML=(defs?`<defs>${defs}</defs>`:'')+guides+`<g${texture?` filter="url(#${id}-paper)"`:''}>${paper}${finish}</g>`+creaseLayer+inner+`<g data-overlay>${overlay}</g>`;
+}
+/** Redraw only the interactive overlay layer (snap ring, drafts) without re-rendering paper. */
+export function renderOverlay(svg,overlay) {
+  const layer=svg.querySelector('[data-overlay]');
+  if(layer) layer.innerHTML=overlay;
+}
+// Orthographic projection of a flap rotating around its crease. The
+// reflected endpoint gives twice the displacement along the crease normal.
+export function flapTransform(a,b,progress) {
+  const reflected=reflection(a,b);
+  const amount=(1-Math.cos(Math.PI*progress))/2;
+  return reflected.map((value,i)=>{
+    const identity=i===0||i===3?1:0;
+    return identity+(value-identity)*amount;
+  });
+}
+
+export function playFold(svg,before,after,op,reverse=false) {
+  const still=[],moving=[];
+  for(const piece of before.pieces) {
+    const world=worldPolygon(piece);
+    const flipped=piece.matrix[0]*piece.matrix[3]-piece.matrix[1]*piece.matrix[2]<0;
+    const top=flipped?before.paper.back:before.paper.front;
+    const bottom=flipped?before.paper.front:before.paper.back;
+    const face=(poly,fill)=>`<path d="${pathData(poly)}" fill="${fill}" stroke="${fill}" stroke-width=".05"/>`;
+    const fixed=clipHalfPlane(world,op.a,op.b,-op.side);
+    const flap=clipHalfPlane(world,op.a,op.b,op.side);
+    if(fixed.length) still.push(face(fixed,top));
+    if(flap.length) moving.push([face(flap,top),face(flap,bottom)]);
+  }
+  const layer=`<g data-flap><g>${moving.map(pair=>pair[0]).join('')}</g><g>${moving.reverse().map(pair=>pair[1]).join('')}</g></g>`;
+  const stationary=still.join('');
+  svg.innerHTML=op.kind==='mountain'?layer+stationary:stationary+layer;
+  const flap=svg.querySelector('[data-flap]');
+  const start=performance.now(),from=fitBox(before),to=fitBox(after);
+  let frame;
+  function draw(now) {
+    const t=Math.min(1,Math.max(0,(now-start)/650));
+    const smooth=t*t*(3-2*t);
+    const u=reverse?1-smooth:smooth;
+    const view=['x','y','width','height'].map(k=>from[k]+(to[k]-from[k])*u);
+    svg.setAttribute('viewBox',view.join(' '));
+    flap.setAttribute('transform',`matrix(${flapTransform(op.a,op.b,u).join(' ')})`);
+    flap.children[0].style.display=u<.5?'':'none';
+    flap.children[1].style.display=u<.5?'none':'';
+    flap.style.filter=`brightness(${1-.23*Math.sin(u*Math.PI)})`;
+    if(t<1) frame=requestAnimationFrame(draw);
+    else svg.replaceChildren();
+  }
+  draw(start);
+  return ()=>{
+    cancelAnimationFrame(frame);
+    svg.replaceChildren();
+  };
+}
+
+export function stepDiagram(before,op) {
+  const box=fitBox(before);
+  const scale=Math.max(box.width,box.height)/240;
+  const overlay=operationOverlay(op,before,{scale});
+  return `<svg viewBox="${box.x} ${box.y} ${box.width} ${box.height}" aria-hidden="true">${paths(before,true)}${overlay}</svg>`;
 }
 export function thumbnail(state,folded=true) {
   const b=fitBox(state,folded);
   return `<svg viewBox="${b.x} ${b.y} ${b.width} ${b.height}" aria-hidden="true">${paths(state,folded)}</svg>`;
 }
-export function operationOverlay(op,state,{draft=false}={}) {
+/** Snap target ring; `scale` is millimetres per screen pixel so the ring stays a constant size. */
+export function snapIndicator(snap,scale=1) {
+  if(!snap) return '';
+  const [x,y]=snap.point,r=6*scale,s=3*scale,w=1.3*scale;
+  const color=snap.kind==='vertex'?'#a9533a':snap.kind==='grid'?'#6b7f70':'#33573f';
+  const mark=snap.kind==='vertex'
+    ? `<rect x="${x-s}" y="${y-s}" width="${s*2}" height="${s*2}" fill="none" stroke="${color}" stroke-width="${w}" transform="rotate(45 ${x} ${y})"/>`
+    : `<path d="M${x-s},${y}h${s*2}M${x},${y-s}v${s*2}" stroke="${color}" stroke-width="${w}"/>`;
+  return `<g pointer-events="none"><circle cx="${x}" cy="${y}" r="${r}" fill="#fffefa" fill-opacity=".55" stroke="${color}" stroke-width="${w}"/>${mark}</g>`;
+}
+/** Readable dimension label with a soft background; constant on-screen size. */
+export function dimensionBadge(x,y,text,scale=1) {
+  const font=11*scale,padX=6*scale,height=font*1.7,width=String(text).length*font*.58+padX*2;
+  return `<g pointer-events="none"><rect x="${x-width/2}" y="${y-height/2}" width="${width}" height="${height}" rx="${height/2}" fill="#22362f" fill-opacity=".88"/>`+
+    `<text x="${x}" y="${y+font*.36}" text-anchor="middle" fill="#ffffff" font-size="${font}" font-weight="600" font-family="Inter,Segoe UI,sans-serif">${escapeHTML(text)}</text></g>`;
+}
+export function operationOverlay(op,state,{draft=false,scale=.5}={}) {
   if(!op) return '';
   if(op.type==='slit') return `<polyline points="${op.points.join(' ')}" fill="none" stroke="#ad5141" stroke-width="${op.width??.6}" stroke-linecap="square" stroke-linejoin="round"/>`+
-    op.points.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="1.5" fill="#ad5141"/>`).join('');
+    op.points.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="${Math.max(1.2,3*scale)}" fill="#fffefa" stroke="#ad5141" stroke-width="${Math.max(.5,1.2*scale)}"/>`).join('');
   if(op.type==='region'&&op.keep==='inside') {
     const {x,y,width,height}=worldBounds(state);
-    return `<path d="${pathData(rect(x,y,x+width,y+height))}${pathData(op.polygon)}" fill-rule="evenodd" fill="#cf624c" fill-opacity=".26"/><path d="${pathData(op.polygon)}" fill="none" stroke="#ad5141" stroke-width=".9" stroke-dasharray="2 1"/>`;
+    return `<path d="${pathData(rect(x,y,x+width,y+height))}${pathData(op.polygon)}" fill-rule="evenodd" fill="#cf624c" fill-opacity=".24"/><path d="${pathData(op.polygon)}" fill="none" stroke="#ad5141" stroke-width=".9" stroke-dasharray="2 1"/>`;
   }
-  if(op.type==='cut'||op.type==='region') return `<path d="${pathData(op.polygon)}" fill="#cf624c" fill-opacity=".26" stroke="#ad5141" stroke-width=".9" stroke-dasharray="2 1"/>`;
+  if(op.type==='cut'||op.type==='region') return `<path d="${pathData(op.polygon)}" fill="#cf624c" fill-opacity="${draft?.2:.26}" stroke="#ad5141" stroke-width=".9" stroke-dasharray="2 1"/>`;
   if(op.type==='fold') {
     const [a,b]=[op.a,op.b],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
     if(len<.01) return '';
     let out='';
-    if(op.side) for(const piece of state.pieces) {
-      const moving=clipHalfPlane(worldPolygon(piece),a,b,op.side);
-      if(moving.length) out+=`<path d="${pathData(moving)}" fill="#589477" fill-opacity=".26"/>`;
+    if(op.side) {
+      const r=reflection(a,b);
+      let moving='',ghost='';
+      for(const piece of state.pieces) {
+        const part=clipHalfPlane(worldPolygon(piece),a,b,op.side);
+        if(!part.length) continue;
+        moving+=pathData(part);
+        ghost+=pathData(part.map(p=>applyMatrix(r,p)));
+      }
+      // Where the flap will land after the 180° flip, then the flap itself.
+      if(ghost) out+=`<path d="${ghost}" fill="#589477" fill-opacity=".1" stroke="#436f51" stroke-width=".55" stroke-dasharray="1.6 1.2" stroke-opacity=".8"/>`;
+      if(moving) out+=`<path d="${moving}" fill="#589477" fill-opacity=".24"/>`;
     }
     const x=a[0]-dx/len*1000,y=a[1]-dy/len*1000,X=b[0]+dx/len*1000,Y=b[1]+dy/len*1000;
     out+=`<path d="M${x},${y}L${X},${Y}" stroke="#436f51" stroke-width=".8" stroke-dasharray="${op.kind==='mountain'?'4 1 1 1':'3 2'}"/>`;
     for(const p of [a,b]) out+=`<circle cx="${p[0]}" cy="${p[1]}" r="1.7" fill="#fffefa" stroke="#436f51" stroke-width=".8"/>`;
     if(op.side) {
-      const nx=-dy/len*op.side,ny=dx/len*op.side,cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2;
-      const end=[cx-nx*12,cy-ny*12],start=[cx+nx*12,cy+ny*12];
-      out+=`<path d="M${start}L${end}M${end[0]+nx*5-dx/len*3},${end[1]+ny*5-dy/len*3}L${end}L${end[0]+nx*5+dx/len*3},${end[1]+ny*5+dy/len*3}" fill="none" stroke="#436f51" stroke-width="1.1"/>`;
+      const ux=dx/len,uy=dy/len,nx=-uy*op.side,ny=ux*op.side,cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2;
+      const reach=Math.min(18,Math.max(9,len*.12));
+      const start=[cx+nx*reach,cy+ny*reach],end=[cx-nx*reach,cy-ny*reach],ctrl=[cx+ux*reach*1.1,cy+uy*reach*1.1];
+      // Tangent at the end of the quadratic curve gives the arrowhead direction.
+      let tx=end[0]-ctrl[0],ty=end[1]-ctrl[1];const tl=Math.hypot(tx,ty)||1;tx/=tl;ty/=tl;
+      const head=3.2,hx=-ty,hy=tx;
+      const left=[end[0]-tx*head+hx*head*.6,end[1]-ty*head+hy*head*.6],right=[end[0]-tx*head-hx*head*.6,end[1]-ty*head-hy*head*.6];
+      out+=`<path d="M${start}Q${ctrl} ${end}" fill="none" stroke="#33573f" stroke-width="1.1" stroke-linecap="round"/>`+
+        `<path d="M${left}L${end}L${right}" fill="none" stroke="#33573f" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>`;
     }
     return out;
   }
   return '';
 }
-export function exportSVG(state,folded=false) {
+export function exportSVG(state,folded=false,creases=[]) {
   const b=folded?fitBox(state,true):{x:0,y:0,width:state.paper.width,height:state.paper.height};
-  return `<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" width="${b.width}mm" height="${b.height}mm" viewBox="${b.x} ${b.y} ${b.width} ${b.height}">${paths(state,folded)}</svg>`;
+  const paper=paths(state,folded);
+  const lines=!folded&&creases.length
+    ? `<defs><clipPath id="sheet">${paper}</clipPath></defs>`+creaseMarkup(creases,'sheet',Math.max(b.width,b.height))
+    : '';
+  return `<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" width="${b.width}mm" height="${b.height}mm" viewBox="${b.x} ${b.y} ${b.width} ${b.height}">${paper}${lines}</svg>`;
 }

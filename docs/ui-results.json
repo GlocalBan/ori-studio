@@ -2,11 +2,15 @@
   "mode": "in-memory module injection; storage and camera are test doubles",
   "results": [
     {
-      "name": "initial template renders both paper views and seven timeline states",
+      "name": "initial template renders both paper views and thirteen timeline states",
       "passed": true
     },
     {
       "name": "quick folds, undo and redo",
+      "passed": true
+    },
+    {
+      "name": "enlarged preview and both region choices keep the cut pending",
       "passed": true
     },
     {
