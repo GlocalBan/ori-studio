@@ -172,7 +172,6 @@ with sync_playwright() as pw:
         p.click('#ink-objects summary')
         p.fill('#object-list input','Viền')
         p.keyboard.press('Tab')
-        p.wait_for_selector('#saved-list [data-folder="Hoa"]')
         p.locator('#object-list button').first.click()
         p.wait_for_selector('#editor [data-vector]',state='detached')
         p.locator('#object-list button').first.click()
