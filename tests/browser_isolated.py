@@ -1,5 +1,6 @@
 from pathlib import Path
-import re,base64,json,traceback,os
+import json,traceback,os
+from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 root=Path(__file__).resolve().parents[1];out=root/'artifacts'/'isolated-ui';out.mkdir(parents=True,exist_ok=True)
 # This adapter is used only for isolated tests. browser_smoke.py uses real storage.
@@ -12,15 +13,13 @@ export async function deleteLesson(id){db.lessons.delete(id);}
 export async function saveDraft(value){db.draft=structuredClone(value);}
 export async function getDraft(){return db.draft&&structuredClone(db.draft);}
 '''
-cache={}
-def module_url(filename):
- if filename in cache:return cache[filename]
- code=storage_stub if filename=='storage.js' else (root/'src'/filename).read_text()
- code=re.sub(r"from\s+'\./([^']+)'",lambda m:"from '"+module_url(m.group(1))+"'",code)
- encoded='data:text/javascript;base64,'+base64.b64encode(code.encode()).decode();cache[filename]=encoded
- return encoded
-html=(root/'index.html').read_text();html=re.sub(r'<script[^>]*>.*?</script>','',html,flags=re.S);html=re.sub(r'<link[^>]*>','',html)
-html=html.replace('</head>','<style>'+(root/'styles.css').read_text()+'</style></head>')
+def serve(route):
+ url=urlsplit(route.request.url)
+ path=(root/(url.path.lstrip('/') or 'index.html')).resolve()
+ if url.hostname!='studio.test' or not path.is_relative_to(root) or not path.is_file():return route.abort()
+ if path==root/'src'/'storage.js':return route.fulfill(body=storage_stub,content_type='text/javascript')
+ mime={'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'}
+ route.fulfill(body=path.read_bytes(),content_type=mime[path.suffix])
 results=[]
 def ok(name): results.append({'name':name,'passed':True});print('PASS',name)
 def accept_confirm(page,timeout=1500):
@@ -31,10 +30,10 @@ def accept_confirm(page,timeout=1500):
  except Exception:
   pass
 def launch_page(browser,width=1440,height=1100):
- page=browser.new_page(viewport={'width':width,'height':height},device_scale_factor=1)
- page.set_default_timeout(4500)
- page.set_content(html,wait_until='domcontentloaded')
- page.add_script_tag(type='module',content="import '"+module_url('app.js')+"';")
+ page=browser.new_page(viewport={'width':width,'height':height},device_scale_factor=1,service_workers='block')
+ page.set_default_timeout(6500)
+ page.context.route('**/*',serve)
+ page.goto('https://studio.test/',wait_until='domcontentloaded')
  page.wait_for_selector('.timeline-step')
  page.on('dialog',lambda d:d.accept())
  return page
@@ -81,7 +80,7 @@ with sync_playwright() as p:
   page.click('#play-btn');page.click('#play-mode');ok('learning mode and timed step playback')
   page.click('#last-btn');page.click('#note-btn');page.fill('#note-input','<img src=x onerror=alert(1)> test note');page.click('#note-save')
   assert '<img' in page.locator('#step-text').inner_text();assert page.locator('#step-text img').count()==0;ok('notes render as text rather than HTML')
-  page.click('#image-btn');page.click('#image-example');assert page.locator('#generate-lesson').is_enabled()
+  page.click('#image-btn');page.click('#image-example');page.wait_for_selector('#generate-lesson:enabled')
   page.click('#generate-lesson');accept_confirm(page);page.wait_for_selector('.timeline-step:nth-child(6)');assert page.locator('.timeline-step').count()>5
   assert page.locator('#lesson-title').input_value()=='Silhouette t\u1eeb \u1ea3nh'
   page.wait_for_timeout(400);page.screenshot(path=str(out/'ori-studio-silhouette.png'),full_page=True);ok('image example produces a real cut lesson and silhouette')
@@ -102,19 +101,19 @@ with sync_playwright() as p:
   assert page.locator('#camera-capture').is_visible()
   assert page.evaluate('window.__cameraOptions.audio')==False
   page.click('#camera-capture');assert page.evaluate('window.__testStream.getTracks()[0].readyState')=='ended'
-  assert page.locator('#generate-lesson').is_enabled();page.click('[data-close="image-dialog"]');ok('camera capture and stream cleanup using a simulated stream')
+  page.wait_for_selector('#generate-lesson:enabled');page.click('[data-close="image-dialog"]');ok('camera capture and stream cleanup using a simulated stream')
   # Fresh mobile view, not the desktop CSS scaled down.
   mobile=launch_page(browser,390,844);mobile.wait_for_timeout(450)
   assert mobile.evaluate('document.documentElement.scrollWidth')<=390
   mobile.screenshot(path=str(out/'ori-studio-mobile.png'),full_page=True)
   mobile.click('#new-btn');mobile.click('#settings-btn');mobile.click('#fold-v');assert mobile.locator('.timeline-step').count()==2
-  mobile.click('#image-btn');mobile.click('#image-example');assert mobile.locator('#generate-lesson').is_enabled()
+  mobile.click('#image-btn');mobile.click('#image-example');mobile.wait_for_selector('#generate-lesson:enabled')
   assert mobile.evaluate('document.documentElement.scrollWidth')<=390
   mobile.screenshot(path=str(out/'ori-studio-image-mobile.png'),full_page=True);ok('390px responsive layout and mobile controls')
   assert not errors,errors;ok('no uncaught JavaScript errors in UI scenarios')
  except Exception as e:
   results.append({'name':'suite failure','passed':False,'error':str(e)});traceback.print_exc();page.screenshot(path=str(out/'failure.png'),full_page=True)
  finally:
-  (out/'ui-results.json').write_text(json.dumps({'mode':'in-memory module injection; storage and camera are test doubles','results':results,'pageErrors':errors},indent=2))
+  (out/'ui-results.json').write_text(json.dumps({'mode':'isolated local routes with in-memory storage and simulated camera','results':results,'pageErrors':errors},indent=2))
   browser.close()
  if any(not r['passed'] for r in results):raise SystemExit(1)

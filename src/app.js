@@ -1,3 +1,4 @@
+import {outlineArt,png,printSheets} from './output.js';
 import {revisionEditor} from './revisions.js';
 import {cutControls} from './cuts.js';
 import {shapes,pointerPath,bezier,simplify,segmentDistance} from './drawing.js';
@@ -10,7 +11,7 @@ import {connectedParts,DEFAULT_PAPER,LIMITS,initialState,applyOperation,worldPol
 import {cross,distance,area,cutOutline,pathData,bounds} from './geometry.js';
 import {saveLesson,saveProducts,listLessons,deleteLesson,saveDraft,getDraft} from './storage.js';
 import {templates,flower} from './templates.js';
-import {maskFromRGBA,normalizeMask,planSilhouette,components} from './planner.js';
+import {photoEditor} from './photo.js';
 import {playFold,stepDiagram,icon,hydrateIcons,thumbnail,renderSVG,renderOverlay,fitBox,operationOverlay,exportSVG,snapIndicator,dimensionBadge,creaseSegments} from './view.js';
 const $=id=>document.getElementById(id);
 const clone=value=>structuredClone(value);
@@ -19,7 +20,7 @@ let shapePreview=false;
 let tool='fold',draftPoints=[],pointer=null,drag=null,measurement=null,zoomBox;
 let previewFolded=false,learning=false,playFromStart=true,playTimer=null,toastTimer,draftTimer;
 let draftQueue=Promise.resolve(),storageWarning=false;
-let stream=null,cameraToken=0,sourceReady=false,imageMask=null,generated=null,imageToken=0;
+let stream=null,cameraToken=0,imageToken=0;
 let animationFrame=null,overlayFrame=null,lastSnap=null,angleLocked=false,hovering=false,showCreases=true;
 const SNAP_LABELS={vertex:'Đỉnh',center:'Tâm giấy',edge:'Giữa cạnh',grid:'Lưới'};
 const fmt=v=>Number.isFinite(v)?String(Math.round(v*10)/10):'—';
@@ -1010,11 +1011,21 @@ function download(blob,name) {
 }
 function filename(ext) {return (lesson.title.replace(/[<>:"/\\|?*\x00-\x1f]/g,'').slice(0,80)||'ori-lesson')+'.'+ext;}
 // Build the printable document only while printing. User notes are text nodes.
+let trueScale=false;
+$('print-template').onclick=()=>{
+  $('output-dialog').close();
+  trueScale=true;
+  try{window.print();}finally{trueScale=false;}
+};
 window.addEventListener('beforeprint',()=>{
   if(!lesson) return;
   pause();
   const root=$('print-lesson');
-  root.replaceChildren();
+  root.replaceChildren();root.classList.remove('full-scale');
+  if(trueScale) {
+    const lines=$('export-creases').checked?creaseSegments(lesson.operations,states,lesson.cursor):[];
+    printSheets(root,state(),lines,lesson.title);return;
+  }
   const textBlock=(parent,tag,text)=>{
     const block=document.createElement(tag);
     block.textContent=text;
@@ -1053,28 +1064,18 @@ $('export-options').addEventListener('click',()=>{
 function outputArt() {
   const lines=$('export-creases').checked&&!previewFolded
     ? creaseSegments(lesson.operations,states,lesson.cursor) : [];
-  return exportSVG(state(),previewFolded,lines);
+  return ($('export-outline').checked?outlineArt:exportSVG)(state(),previewFolded,lines);
 }
-$('svg-export').addEventListener('click',()=>download(new Blob([outputArt()],{type:'image/svg+xml'}),filename('svg')));
+$('svg-export').addEventListener('click',()=>{try{download(new Blob([outputArt()],{type:'image/svg+xml'}),filename('svg'));}catch(e){report(e);}});
 $('png-export').addEventListener('click',async()=>{
   const name=filename('png');
   const size=Number($('png-size').value);
   const white=$('png-white').checked;
-  const url=URL.createObjectURL(new Blob([outputArt()],{type:'image/svg+xml'}));
-  try {
-    const image=new Image();image.src=url;await image.decode();
-    const canvas=document.createElement('canvas'),ratio=image.width/image.height;
-    canvas.width=ratio>=1?size:Math.max(1,Math.round(size*ratio));
-    canvas.height=ratio>=1?Math.max(1,Math.round(size/ratio)):size;
-    const ctx=canvas.getContext('2d');
-    if(white) {
-      ctx.fillStyle='#fff';
-      ctx.fillRect(0,0,canvas.width,canvas.height);
-    }
-    ctx.drawImage(image,0,0,canvas.width,canvas.height);
-    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-    if(!blob)throw new Error('Không xuất được PNG.');download(blob,name);
-  }catch(error){report(error);}finally{URL.revokeObjectURL(url);}
+  const button=$('png-export');button.disabled=true;
+  try{
+    if(size>4096)toast('Đang dựng PNG theo từng vùng…');
+    download(await png(outputArt(),size,white),name);
+  }catch(error){report(error);}finally{button.disabled=hasPreview();}
 });
 $('note-btn').addEventListener('click',()=>{if(!lesson.cursor)return;pause();$('note-input').value=lesson.operations[lesson.cursor-1].note||'';$('note-dialog').showModal();});
 $('note-save').addEventListener('click',()=>{if(lesson.cursor){lesson.operations[lesson.cursor-1].note=$('note-input').value.slice(0,1200);touch();render(true);}$('note-dialog').close();});
@@ -1265,10 +1266,7 @@ function stopCamera() {
   cameraToken++;if(stream)stream.getTracks().forEach(track=>track.stop());stream=null;
   $('camera-video').srcObject=null;$('camera-video').hidden=true;$('source-image').hidden=false;$('camera-capture').hidden=true;$('camera-start').disabled=false;
 }
-function resetImage() {
-  sourceReady=false;imageMask=null;generated=null;$('generate-lesson').disabled=true;
-  for(const id of ['source-image','mask-preview']) {const ctx=$(id).getContext('2d');ctx.clearRect(0,0,320,320);ctx.fillStyle='#ffffff';ctx.fillRect(0,0,320,320);}
-}
+const photos=photoEditor();
 $('image-btn').addEventListener('click',()=>{pause();$('image-dialog').showModal();});
 $('image-dialog').addEventListener('close',()=>{stopCamera();imageToken++;});
 $('upload-image').addEventListener('click',()=>$('image-file').click());
@@ -1289,32 +1287,16 @@ $('image-file').addEventListener('change',async e=>{
 function drawSource(image,width,height) {
   const canvas=$('source-image'),ctx=canvas.getContext('2d',{willReadFrequently:true}),scale=Math.min(320/width,320/height);
   ctx.fillStyle='#ffffff';ctx.fillRect(0,0,320,320);ctx.drawImage(image,(320-width*scale)/2,(320-height*scale)/2,width*scale,height*scale);
-  sourceReady=true;updateImage();
+  photos.capture();
 }
 $('image-example').addEventListener('click',()=>{
-  stopCamera();const ctx=$('source-image').getContext('2d',{willReadFrequently:true});ctx.fillStyle='#ffffff';ctx.fillRect(0,0,320,320);ctx.fillStyle='#222222';ctx.beginPath();ctx.moveTo(160,272);ctx.bezierCurveTo(120,235,35,168,45,102);ctx.bezierCurveTo(55,35,125,32,160,91);ctx.bezierCurveTo(195,32,265,35,275,102);ctx.bezierCurveTo(285,168,200,235,160,272);ctx.fill();sourceReady=true;$('image-invert').checked=false;updateImage();
+  stopCamera();const ctx=$('source-image').getContext('2d',{willReadFrequently:true});ctx.fillStyle='#ffffff';ctx.fillRect(0,0,320,320);ctx.fillStyle='#222222';ctx.beginPath();ctx.moveTo(160,272);ctx.bezierCurveTo(120,235,35,168,45,102);ctx.bezierCurveTo(55,35,125,32,160,91);ctx.bezierCurveTo(195,32,265,35,275,102);ctx.bezierCurveTo(285,168,200,235,160,272);ctx.fill();$('image-invert').checked=false;photos.capture();
 });
-function updateImage() {
-  generated=null;imageMask=null;$('generate-lesson').disabled=true;if(!sourceReady)return;
-  try {
-    const rgba=$('source-image').getContext('2d',{willReadFrequently:true}).getImageData(0,0,320,320).data;
-    const source=maskFromRGBA(rgba,320,320,Number($('threshold').value),$('image-invert').checked);
-    imageMask=normalizeMask(source,Number($('image-resolution').value),$('image-symmetry').checked);
-    const ctx=$('mask-preview').getContext('2d'),n=imageMask.length,size=320/n;
-    ctx.fillStyle='#f0f3ea';ctx.fillRect(0,0,320,320);ctx.fillStyle='#e49371';
-    imageMask.forEach((row,y)=>row.forEach((on,x)=>{if(on)ctx.fillRect(x*size,y*size,size+.1,size+.1);}));
-    const count=components(imageMask);
-    $('image-status').textContent=`Silhouette ${n} × ${n}; ${count} vùng liền theo lưới. ${count>1?'Cảnh báo: hình sẽ có các phần rời. ':''}${$('image-symmetry').checked?'Đã ép đối xứng bằng hợp hai nửa; hình có thể khác ảnh gốc.':'Không ép đối xứng: bài sẽ chỉ cắt, không gấp.'}`;
-    $('generate-lesson').disabled=false;
-  }catch(error){$('image-status').textContent=error.message;const ctx=$('mask-preview').getContext('2d');ctx.clearRect(0,0,320,320);}
-}
-for(const id of ['threshold','image-resolution','image-invert','image-symmetry']) $(id).addEventListener('input',updateImage);
 $('generate-lesson').addEventListener('click',async()=>{
-  if(!imageMask)return;
   try {
     const token=imageToken;
-    generated=await compute('plan',{mask:imageMask,options:{symmetric:$('image-symmetry').checked,size:200,title:'Silhouette từ ảnh'}},token);
-    if(token!==imageToken)return;
+    const generated=await photos.build();
+    if(!generated||token!==imageToken)return;
     if(await loadLesson(generated,{isDirty:true})) { $('image-dialog').close();toast(`Đã tạo ${generated.operations.length} bước. Mở chế độ học để xem từ đầu.`);}
   }catch(error){report(error);}
 });
@@ -1371,7 +1353,7 @@ window.addEventListener('keydown',e=>{
   if(tools[key])selectTool(tools[key]);
 });
 async function init() {
-  document.body.inert=true;resetImage();
+  document.body.inert=true;photos.reset();
   try {
     const draft=await getDraft();
     if(draft?.lesson){await loadLesson(draft.lesson,{ask:false,id:typeof draft.savedId==='string'?draft.savedId:null,isDirty:Boolean(draft.dirty)});}

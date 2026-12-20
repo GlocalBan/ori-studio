@@ -1,3 +1,4 @@
+import {processImage} from './trace.js';
 import {sweep,collisions} from './contact.js';
 import {compileData} from './cache.js';
 import {connectedParts,applyOperation} from './engine.js';
@@ -7,6 +8,7 @@ export function runTask(type,data) {
   switch(type) {
     case 'contact':return data.op?sweep(data.state,data.op):collisions(data.state);
     case 'compile': return compileData(data);
+    case 'image': return processImage(data);
     case 'plan': return planSilhouette(data.mask,data.options);
     case 'apply': {
       const snapshot=applyOperation(data.state,data.op);

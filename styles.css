@@ -638,3 +638,15 @@ body.expanded .canvas-wrap{height:calc(100dvh - 250px);min-height:390px}
 #rev-message{font-size:13px;color:var(--green)}
 #rev-message.bad{color:#a02b1c}
 @media(max-width:700px){.rev-main{grid-template-columns:1fr}#rev-list{max-height:125px}#rev-preview{max-height:200px;width:100%}}
+
+.photo-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));align-items:center;gap:10px}
+#source-image{touch-action:none}
+@media print {
+  @page template{size:A4 portrait;margin:0}
+  #print-lesson.full-scale section{page:template;box-sizing:border-box;width:210mm;height:296mm;padding:9mm 12mm;break-inside:avoid;break-after:page}
+  #print-lesson.full-scale section:last-child{break-after:auto}
+  #print-lesson.full-scale strong{height:8mm;display:block;font-size:10pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #print-lesson .template-art{height:216mm}
+  #print-lesson .template-art svg{outline:.15mm dotted #888}
+  #print-lesson.full-scale footer{display:flex;align-items:center;gap:10mm;font-size:10pt}
+}

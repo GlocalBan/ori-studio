@@ -305,10 +305,13 @@
     <button class="icon-button" data-close="output-dialog" aria-label="Đóng">×</button>
   </div>
   <label class="field">Cạnh dài của ảnh PNG
-    <select id="png-size"><option value="1024">1.024 px</option><option value="1600" selected>1.600 px</option><option value="2400">2.400 px</option><option value="4096">4.096 px</option></select>
+    <select id="png-size"><option value="1024">1.024 px</option><option value="1600" selected>1.600 px</option><option value="2400">2.400 px</option><option value="4096">4.096 px</option><option value="8192">8.192 px</option></select>
   </label>
   <label class="switch-label"><input type="checkbox" id="png-white">Nền trắng cho PNG</label>
+  <label class="switch-label"><input type="checkbox" id="export-outline">Chỉ lấy đường biên cắt</label>
   <label class="switch-label"><input type="checkbox" id="export-creases">Kèm nếp gấp khi xuất bản trải phẳng (SVG và PNG)</label>
+  <button class="button secondary full" id="print-template" data-icon="print">In bản cắt 1:1 trên A4</button>
+  <p class="muted">Chọn tỉ lệ 100%, tắt đầu và chân trang. Kiểm tra ô vuông 50 mm sau khi in.</p>
   <div class="dialog-footer"><button data-close="output-dialog" class="button primary">Xong</button></div>
 </dialog>
 <dialog id="viewer" aria-labelledby="viewer-title">
@@ -340,7 +343,26 @@
   <section><h3>Mẫu có sẵn</h3><div id="template-list" class="lesson-grid"></div></section>
   <p class="muted small">Bài học được lưu trên trình duyệt này. Xuất JSON để sao lưu hoặc chuyển sang thiết bị khác.</p>
 </dialog>
-<dialog id="image-dialog" class="large-dialog"><div class="dialog-header"><div><span class="eyebrow">Từ ảnh đến giấy</span><h2>Ảnh → bài cắt silhouette</h2></div><button class="icon-button" data-close="image-dialog" aria-label="Đóng">×</button></div><p class="callout">Chọn ảnh có hình rõ trên nền tương phản. Điều chỉnh ngưỡng sáng và độ chi tiết để xem trước đường cắt.</p><div class="image-actions"><button id="upload-image" class="button primary" data-icon="upload">Chọn ảnh</button><button id="camera-start" class="button secondary" data-icon="camera">Mở camera</button><button id="camera-capture" class="button secondary" hidden>Chụp ảnh</button><button id="image-example" class="text-button">Thử hình trái tim</button></div><div class="image-grid"><div class="image-box"><video id="camera-video" autoplay playsinline muted hidden></video><canvas id="source-image" width="320" height="320"></canvas><span>Ảnh nguồn</span></div><div class="image-box"><canvas id="mask-preview" width="320" height="320"></canvas><span>Silhouette sẽ cắt</span></div></div><div class="image-options"><label class="field">Ngưỡng tách nền<input id="threshold" type="range" min="20" max="235" value="150"></label><label class="field">Độ chi tiết<select id="image-resolution"><option value="12">12 × 12</option><option value="16" selected>16 × 16</option><option value="20">20 × 20</option><option value="24">24 × 24</option></select></label><label class="switch-label"><input id="image-invert" type="checkbox">Đảo sáng/tối</label><label class="switch-label"><input id="image-symmetry" type="checkbox" checked>Đối xứng trái/phải</label></div><p id="image-status" class="muted">Ảnh được xử lý trên thiết bị. Không gửi lên server.</p><p class="muted small">Các vùng kín bên trong cần dao cắt/đục lỗ và tấm lót. Chưa kiểm tra độ bền, kẹt giấy hay thứ tự cắt tối ưu cho thao tác thật.</p><div class="dialog-footer"><button id="generate-lesson" class="button primary" disabled>Tạo bài học từ silhouette</button></div></dialog>
+<dialog id="image-dialog" class="large-dialog"><div class="dialog-header"><div><span class="eyebrow">Từ ảnh đến giấy</span><h2>Ảnh → bài cắt silhouette</h2></div><button class="icon-button" data-close="image-dialog" aria-label="Đóng">×</button></div><p class="callout">Chọn ảnh có hình rõ trên nền tương phản. Điều chỉnh ngưỡng sáng và độ chi tiết để xem trước đường cắt.</p><div class="image-actions"><button id="upload-image" class="button primary" data-icon="upload">Chọn ảnh</button><button id="camera-start" class="button secondary" data-icon="camera">Mở camera</button><button id="camera-capture" class="button secondary" hidden>Chụp ảnh</button><button id="image-example" class="text-button">Thử hình trái tim</button></div><div class="image-grid"><div class="image-box"><video id="camera-video" autoplay playsinline muted hidden></video><canvas id="source-image" width="320" height="320"></canvas><span>Ảnh nguồn</span></div><div class="image-box"><canvas id="mask-preview" width="320" height="320"></canvas><span>Silhouette sẽ cắt</span></div></div><div class="image-options"><label class="field">Ngưỡng tách nền<input id="threshold" type="range" min="20" max="235" value="150"></label><label class="field">Độ chi tiết<select id="image-resolution"><option value="vector">Đường bao vector</option><option value="12">12 × 12</option><option value="16" selected>16 × 16</option><option value="20">20 × 20</option><option value="24">24 × 24</option></select></label><label class="switch-label"><input id="image-invert" type="checkbox">Đảo sáng/tối</label><label class="switch-label"><input id="image-symmetry" type="checkbox" checked>Đối xứng trái/phải</label></div><div class="image-options" id="trace-settings" hidden>
+<label class="field">Làm mượt (mm)<input id="trace-smooth" type="range" min="0" max="3" step=".05" value=".65"></label>
+<label class="field">Lọc chi tiết nhỏ (mm)<input id="min-detail" type="range" min=".2" max="8" step=".2" value="1"></label>
+</div>
+<details class="preferences tool-section"><summary>Cắt khung, xoay và chỉnh vùng giữ</summary>
+<div class="photo-fields">
+<label class="field">Cạnh giấy (mm)<input type="number" min="50" max="500" value="200" id="trace-size" required></label>
+<label class="field">Phóng để cắt khung<input id="crop-zoom" type="range" min=".5" max="6" step=".02" value="1"></label>
+<label class="field">Dịch ngang<input id="crop-x" type="range" min="-320" max="320" value="0"></label>
+<label class="field">Dịch dọc<input id="crop-y" type="range" min="-320" max="320" value="0"></label>
+<label class="field">Xoay (°)<input id="image-angle" type="range" min="-180" max="180" value="0"></label>
+<label class="field">Tương phản<input id="contrast" type="range" min=".25" max="3" step=".05" value="1"></label>
+<label class="switch-label"><input id="image-flip" type="checkbox">Lật ngang</label>
+<label class="field">Tô trên ảnh nguồn<select id="brush-mode"><option value="0">Tắt cọ</option><option value="1">Giữ vùng</option><option value="2">Bỏ vùng</option></select></label>
+<label class="field">Cỡ cọ<input id="brush-size" type="range" min="1" max="30" value="6"></label>
+<button class="text-button" id="brush-clear">Xóa nét cọ</button>
+</div>
+<p class="muted">Chỉnh khung trước khi tô. Thay đổi vị trí, tỉ lệ hoặc hướng ảnh sẽ xóa nét cọ.</p>
+</details>
+<p id="image-status" class="muted">Ảnh được xử lý trên thiết bị. Không gửi lên server.</p><p class="muted small">Các vùng kín bên trong cần dao cắt/đục lỗ và tấm lót. Chưa kiểm tra độ bền, kẹt giấy hay thứ tự cắt tối ưu cho thao tác thật.</p><div class="dialog-footer"><button id="generate-lesson" class="button primary" disabled>Tạo bài học từ silhouette</button></div></dialog>
 <dialog id="note-dialog"><div class="dialog-header"><h2>Ghi chú bước</h2><button class="icon-button" data-close="note-dialog" aria-label="Đóng">×</button></div><textarea id="note-input" rows="6" maxlength="1200" placeholder="Hướng dẫn cho lần gấp sau…"></textarea><div class="dialog-footer"><button id="note-save" class="button primary">Lưu ghi chú</button></div></dialog>
 <dialog id="region-dialog" aria-labelledby="region-title">
   <div class="dialog-header"><h2 id="region-title">Chọn phần cần cắt</h2><button class="icon-button" id="region-close" data-close="region-dialog" aria-label="Đóng">×</button></div>
