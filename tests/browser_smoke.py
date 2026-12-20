@@ -51,7 +51,8 @@ with sync_playwright() as p:
         assert page.locator('#preview g[filter] > path').first.get_attribute('fill') == '#477cb1'
         assert page.locator('.timeline-step').count() == 3
         page.click('#library-btn')
-        assert page.locator('#saved-list .lesson-card').count() == 1
+        page.locator('#saved-list .lesson-card:visible').filter(has_text='Native smoke lesson').wait_for()
+        assert page.locator('#saved-list .lesson-card:visible').count() == 1
         page.click('[data-close="library-dialog"]')
         # A straight cut through both edges should offer two independently saved lessons.
         page.click('#new-btn')
