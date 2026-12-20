@@ -1,3 +1,5 @@
+import {hinge,bend,signedAngle,faceId} from './space.js';
+import {cutProfile} from './profiles.js';
 import {cross,regionCutters,IDENTITY,EPS,area,applyMatrix,multiply,inverse,reflection,clipHalfPlane,subtractConvex,rect,bounds,isConvex,distance} from './geometry.js';
 export const LIMITS = Object.freeze({operations:200,pieces:3500,vertices:64,coordinate:5000,snapshotVertices:160000});
 export const DEFAULT_PAPER = Object.freeze({width:200,height:200,front:'#e49371',back:'#f9dfcc'});
@@ -7,9 +9,9 @@ export function initialState(paper=DEFAULT_PAPER) {
 export const worldPolygon = piece => piece.polygon.map(p=>applyMatrix(piece.matrix,p));
 export const materialArea = state => state.pieces.reduce((a,p)=>a+area(p.polygon),0);
 export const worldBounds = state => bounds(state.pieces.map(worldPolygon));
-function originalPiece(poly,matrix) {
+function originalPiece(poly,matrix,source) {
   const inv=inverse(matrix);
-  return {polygon:poly.map(p=>applyMatrix(inv,p)),matrix:[...matrix]};
+  return {...source,polygon:poly.map(p=>applyMatrix(inv,p)),matrix:[...matrix]};
 }
 export const SLIT_WIDTH = 0.6;
 function validPath(points) {
@@ -37,7 +39,7 @@ function keepInterior(state,cutters) {
       for(let i=0;i<cutter.length&&poly.length;i++) {
         poly=clipHalfPlane(poly,cutter[i],cutter[(i+1)%cutter.length]);
       }
-      if(poly.length) pieces.push(originalPiece(poly,piece.matrix));
+      if(poly.length) pieces.push(originalPiece(poly,piece.matrix,piece));
       if(pieces.length>LIMITS.pieces) throw new Error('Quá nhiều mảnh giấy. Hãy giảm số đỉnh.');
     }
   }
@@ -91,21 +93,27 @@ export function connectedParts(pieces) {
 /** No input mutation. This is a flat-fold model, not a rigid 3D physics solver. */
 export function applyOperation(state, op) {
   let pieces;
-  if (op.type==='fold') {
+  if(op.disabled)return state;
+  if(op.type==='fold'&&(op.angle!==undefined||op.targets||op.plane||state.pieces.some(p=>p.pose))) {
+    pieces=bend(hinge(state,op),signedAngle(op));
+  } else if (op.type==='fold') {
     const stationary=[], moving=[], r=reflection(op.a,op.b);
     for (const piece of state.pieces) {
       const world=worldPolygon(piece);
       const keep=clipHalfPlane(world,op.a,op.b,-op.side);
       const move=clipHalfPlane(world,op.a,op.b,op.side);
-      if (keep.length) stationary.push(originalPiece(keep,piece.matrix));
+      if (keep.length) stationary.push(originalPiece(keep,piece.matrix,{face:faceId(piece)+'0'}));
       if (move.length) {
-        const p=originalPiece(move,piece.matrix);
+        const p=originalPiece(move,piece.matrix,{face:faceId(piece)+'1'});
         p.matrix=multiply(r,p.matrix); moving.push(p);
       }
     }
     if (!moving.length || !stationary.length) throw new Error('Đường gấp phải chia phần giấy còn lại thành hai phía.');
     pieces=op.kind==='mountain' ? [...moving.reverse(),...stationary] : [...stationary,...moving.reverse()];
-  } else if (['cut','slit','region'].includes(op.type)) {
+  } else if (['cut','slit','region','profile'].includes(op.type)) {
+    if(op.type==='profile') {
+      pieces=cutProfile(state,op,LIMITS.pieces);
+    } else {
     if (op.type==='cut'&&!isConvex(op.polygon)) throw new Error('Vùng cắt phải là đa giác lồi, không tự giao.');
     const cutters=op.type==='slit'?slitStrips(op.points,op.width):op.type==='region'?regionCutters(op.polygon):[op.polygon];
     if(op.type==='region'&&op.keep==='inside') return keepInterior(state,cutters);
@@ -119,11 +127,12 @@ export function applyOperation(state, op) {
           remaining.push(piece);continue;
         }
         for (const poly of subtractConvex(polyWorld,cutter)) {
-          remaining.push(originalPiece(poly,piece.matrix));
+          remaining.push(originalPiece(poly,piece.matrix,piece));
         }
         if (remaining.length>LIMITS.pieces) throw new Error('Quá nhiều mảnh giấy. Hãy giảm số vết cắt.');
       }
       pieces=remaining;
+    }
     }
     if (Math.abs(materialArea(state)-pieces.reduce((s,p)=>s+area(p.polygon),0))<EPS) throw new Error('Vùng cắt không chạm vào giấy.');
     if (!pieces.length) throw new Error('Vết cắt này sẽ loại bỏ toàn bộ tờ giấy.');
@@ -149,19 +158,43 @@ export function replay(paper, operations, cursor=operations.length) {
 export function appendOperation(history,op) {
   if (history.cursor>=LIMITS.operations) throw new Error('Moi bai ho tro toi da 200 buoc.');
   const operations=[...history.operations.slice(0,history.cursor),structuredClone(op)];
-  return {...history,operations,cursor:operations.length};
+  const modern=history.schemaVersion===2||op.type==='profile'||op.angle!==undefined||op.targets||op.plane;
+  return {...history,schemaVersion:modern?2:1,operations,cursor:operations.length};
 }
 function fail(message) { throw new Error(message); }
 function finite(value,min,max) {return typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;}
 function point(p) {return Array.isArray(p)&&p.length===2&&p.every(v=>finite(v,-LIMITS.coordinate,LIMITS.coordinate));}
 /** Construct an allowlisted object. Do not trust JSON, stored state, or metadata. */
 export function validateLesson(raw) {
-  if (!raw||typeof raw!=='object'||raw.schemaVersion!==1) fail('Dinh dang bai hoc khong hop le (can schemaVersion 1).');
+  if (!raw||typeof raw!=='object'||![1,2].includes(raw.schemaVersion)) fail('Dinh dang bai hoc khong hop le (schemaVersion 1, 2).');
   if (typeof raw.title!=='string'||!raw.title.trim()||raw.title.length>120) fail('Ten bai hoc phai dai 1-120 ky tu.');
   const p=raw.paper;
   if (!p||!finite(p.width,50,500)||!finite(p.height,50,500)||![p.front,p.back].every(c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c))) fail('Kich thuoc hoac mau giay khong hop le.');
   if (!Array.isArray(raw.operations)||raw.operations.length>LIMITS.operations) fail('Timeline khong hop le hoac qua 200 buoc.');
-  const operations=raw.operations.map(op=>{
+  const v2=raw.schemaVersion===2;
+  const operations=raw.operations.map((op,index)=>{
+    const base=validateOp(op);
+    if(!v2)return base;
+    if(op.disabled===true)base.disabled=true;
+    if(op.uid!==undefined&&(typeof op.uid!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(op.uid))) fail('Mã bước không hợp lệ.');
+    base.uid=op.uid??'step-'+index;
+    const face=id=>typeof id==='string'&&/^p[01]{0,200}$/.test(id);
+    if(base.type==='fold'||base.type==='profile') {
+      if(op.plane!==undefined){if(!face(op.plane))fail('Mặt cắt không hợp lệ.');base.plane=op.plane;}
+      if(op.targets!==undefined) {
+        if(!Array.isArray(op.targets)||!op.targets.length||op.targets.length>LIMITS.pieces||!op.targets.every(face))fail('Danh sách lớp không hợp lệ.');
+        base.targets=[...new Set(op.targets)];
+      }
+    }
+    if(base.type==='fold'&&op.angle!==undefined) {
+      if(!finite(op.angle,-180,180))fail('Góc gấp từ −180 đến 180 độ.');
+      base.angle=op.angle;
+      base.kind=op.angle<0?'mountain':'valley';
+    }
+    return base;
+  });
+  if(v2&&new Set(operations.map(o=>o.uid)).size!==operations.length) fail('Trùng mã bước.');
+  function validateOp(op) {
     if (!op||typeof op!=='object') fail('Buoc khong hop le.');
     const note=typeof op.note==='string'?op.note.slice(0,1200):'';
     if (op.type==='fold'&&point(op.a)&&point(op.b)&&distance(op.a,op.b)>0.01&&[1,-1].includes(op.side)&&['valley','mountain'].includes(op.kind)) return {type:'fold',a:[...op.a],b:[...op.b],side:op.side,kind:op.kind,note};
@@ -174,16 +207,32 @@ export function validateLesson(raw) {
     const selection={};
     if(op.part!==undefined) {
       const {index,rest}=op.part??{};
-      if(!Number.isInteger(index)||index<0||index>=LIMITS.pieces||typeof rest!=='boolean'||!['slit','cut'].includes(op.type)) fail('Mảnh giấy không hợp lệ.');
+      if(!Number.isInteger(index)||index<0||index>=LIMITS.pieces||typeof rest!=='boolean'||!['slit','cut','profile'].includes(op.type)) fail('Mảnh giấy không hợp lệ.');
       selection.part={index,rest};
+    }
+    if(v2&&op.type==='profile') {
+      let budget=16000;
+      if(!Array.isArray(op.regions)||!op.regions.length||op.regions.length>512||
+        !op.regions.every(poly=>Array.isArray(poly)&&poly.length&&poly.every(r=>Array.isArray(r)&&r.length>=3&&
+        (budget-=r.length)>=0&&r.every(point)&&area(r)>EPS))) fail('Đường bao không hợp lệ hoặc vượt 16.000 đỉnh.');
+      if(!['inside','outside'].includes(op.keep))fail('Chọn vùng giữ lại.');
+      return {...selection,type:'profile',regions:structuredClone(op.regions),keep:op.keep,front:op.front===true,note};
     }
     if (op.type==='slit'&&validPath(op.points)&&finite(op.width??SLIT_WIDTH,.1,10))
       return {...selection,type:'slit',points:op.points.map(p=>[...p]),width:op.width??SLIT_WIDTH,note};
     if (op.type==='cut'&&Array.isArray(op.polygon)&&op.polygon.length>=3&&op.polygon.length<=LIMITS.vertices&&op.polygon.every(point)&&isConvex(op.polygon)) return {...selection,type:'cut',polygon:op.polygon.map(p=>[...p]),note};
     if (op.type==='unfold') return {type:'unfold',note};
     fail('Toa do, duong gap hoac vung cat khong hop le.');
-  });
+  }
   const cursor=Number.isInteger(raw.cursor)?raw.cursor:operations.length;
   if (cursor<0||cursor>operations.length) fail('Con tro timeline nam ngoai bai hoc.');
-  return {schemaVersion:1,title:raw.title.trim(),paper:{width:p.width,height:p.height,front:p.front,back:p.back},operations,cursor};
+  const lesson={schemaVersion:raw.schemaVersion,title:raw.title.trim(),paper:{width:p.width,height:p.height,front:p.front,back:p.back},operations,cursor};
+  if(v2&&raw.material) {
+    lesson.material={};
+    for(const [k,min,max] of [['thickness',.01,3],['density',10,500],['stiffness',0,1],['damping',0,1],['gravity',0,30],['roughness',0,1]]) {
+      if(!finite(raw.material[k],min,max))fail('Thông số giấy không hợp lệ.');
+      lesson.material[k]=raw.material[k];
+    }
+  }
+  return lesson;
 }

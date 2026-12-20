@@ -547,3 +547,54 @@ body.expanded .canvas-wrap{height:calc(100dvh - 250px);min-height:390px}
   .result-wrap .chip-toggle{left:6px;padding:5px 8px}
   .result-wrap .canvas-controls #svg-export,.result-wrap .canvas-controls #png-export{padding:0 5px}
 }
+
+/* Project workspace and GPU viewport */
+.space-switch button{gap:5px;justify-content:center;font-weight:650}
+.space-switch .icon{width:15px;height:15px}
+.space-switch button.selected{color:white;background:var(--green)}
+.space-switch button.selected:hover:enabled{color:white;background:var(--green-strong)}
+.space-on .result-wrap,.space-on .result-panel .segmented,.space-on #expand-preview{display:none}
+.space-on.space-wide .canvas-grid{grid-template-columns:1fr}
+.space-on.space-wide .editor-panel{display:none}
+.space-wide #space-wrap{height:clamp(420px,72dvh,1200px)}
+.space-on .result-panel .panel-heading::after{content:"TƯƠNG TÁC";font-weight:650;font-size:10px;letter-spacing:.08em;color:var(--green)}
+#space-wrap{position:relative;isolation:isolate;overflow:hidden;container-type:inline-size;background:radial-gradient(ellipse at 45% 36%,#fffdf7,#ede8dc)}
+#space-wrap[data-bg=desk]{background:repeating-linear-gradient(2deg,#80501a04 0 1px,transparent 1px 5px),radial-gradient(ellipse at 40% 30%,#fffaf1,#e7ddcb)}
+#space-wrap[data-bg=dark]{background:radial-gradient(ellipse at center,#32433e,#15221f)}
+#space-wrap[data-bg=clear]{background:repeating-conic-gradient(#eff2ef 0 25%,white 25% 50%) 0 / 22px 22px}
+#space-wrap canvas{width:100%;height:100%;touch-action:none;cursor:grab;display:block}
+#space-wrap canvas:active{cursor:grabbing}
+.space-bar,.space-angle,#metrics,#space-hint{display:flex;align-items:center;gap:5px;position:absolute;left:50%;translate:-50% 0;max-width:calc(100% - 16px);padding:4px;border:1px solid #d6dfd7;background:#fffefbf5;box-shadow:var(--shadow-float);border-radius:10px;font-size:12px;white-space:nowrap}
+.space-bar{top:10px}
+.space-bar select,.space-bar button,.space-angle button,.space-angle input{min-height:30px;height:30px;border-radius:6px;font-size:12px;padding:3px 6px;width:auto}
+.space-bar button,.space-angle button{display:grid;place-items:center;min-width:30px}
+.space-bar button:hover,.space-angle button:hover,#bend-drag[aria-pressed=true]{background:var(--mint);color:var(--green)}
+.space-bar .icon,.space-angle .icon{width:15px;height:15px}
+.space-angle{bottom:10px;width:min(430px,96%);box-sizing:border-box}
+.space-angle #bend-slider{flex:1;min-width:30px;accent-color:var(--green)}
+.space-angle #bend-value{width:68px}
+.space-angle button.accent{background:var(--green);color:white;font-weight:600}
+#space-hint,#metrics{bottom:12px;padding:5px 9px;overflow:hidden;white-space:normal;pointer-events:none;font-size:11px;width:max-content}
+#space-hint:has(+.space-angle:not([hidden])){bottom:58px}
+#space-hint.danger{background:#fff1ea;color:#852d1d}
+#metrics{top:56px;bottom:auto;background:#153a33de;color:white;border:0}
+#layer-list{max-height:150px;overflow:auto;margin:8px 0}
+#layer-list>div{display:flex;gap:3px;padding:3px 0}
+#layer-list button{font-size:11px;padding:4px 6px;background:var(--surface-2);border-radius:4px}
+#layer-list button:first-of-type{flex:1;text-align:left}
+#layer-list button[aria-pressed=true]{background:var(--mint);color:var(--green)}
+#layer-panel select{width:100%;margin-bottom:6px}
+#layer-panel small{color:var(--muted)}
+#scene-dialog{width:min(440px,95vw)}
+#scene-dialog .dual-fields{margin:8px 0}
+@container(max-width:350px){.space-bar,.space-angle{gap:1px}.space-bar select{padding:2px;width:80px}.space-bar select:nth-child(2){width:62px}.space-bar button{min-width:26px}}
+@media(max-width:1100px){.project-actions .button span{display:none}.project-heading{gap:6px}}
+@media(max-width:720px){
+  .project-heading{flex-wrap:wrap;gap:3px;padding-block:6px}
+  .project-heading .title-row{flex:1 1 45%;min-width:110px}
+  .project-actions{width:100%;justify-content:flex-end}
+  .project-actions .button,.project-actions button{flex:1;justify-content:center}
+  .project-actions .button span{display:inline;font-size:10px}
+  .project-heading .space-switch button{height:25px;min-width:29px}
+}
+@media(max-width:430px){.project-actions .button span{display:none}}
