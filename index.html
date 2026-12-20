@@ -13,18 +13,7 @@
     <svg viewBox="0 0 52 40" aria-hidden="true"><path fill="#ff9671" d="M1 6 21 14 30 34Z"/><path fill="#f96c49" d="M15 26 38 1 30 34Z"/><path fill="#ffc097" d="M21 19 38 1 30 25Z"/><path fill="#f47852" d="M30 34 42 10 51 15 43 15Z"/><path fill="#ffc097" d="M1 6 19 23 7 19Z"/></svg>
     <span>ORI <b>Studio</b></span>
   </button>
-  <nav class="top-nav" aria-label="Chức năng chính">
-    <button id="library-btn" data-icon="library">Thư viện</button>
-    <button id="image-btn" data-icon="image">Tạo từ ảnh</button>
-  </nav>
-  <div class="header-actions">
-    <span class="save-status" id="save-status" role="status">Cục bộ</span>
-    <button id="new-btn" class="button" data-icon="plus">Bài mới</button>
-    <button id="save-btn" class="button" data-icon="save" title="Lưu bài (Ctrl/Cmd + S)">Lưu bài</button>
-  </div>
-</header>
-<main>
-  <section class="project-heading" aria-label="Bài hiện tại">
+  <div class="project-heading" role="group" aria-label="Bài hiện tại">
     <div class="title-row">
       <input id="lesson-title" maxlength="120" aria-label="Tên bài học" spellcheck="false">
       <button id="rename" title="Đổi tên bài" aria-label="Đổi tên bài" data-icon="edit"></button>
@@ -34,20 +23,31 @@
       <button id="redo-btn" aria-label="Làm lại" data-icon="redo" title="Làm lại (Ctrl + Shift + Z)"></button>
     </div>
     <div class="segmented space-switch" aria-label="Không gian làm việc" role="group">
-      <button id="mode-flat" class="selected" aria-pressed="true">2D</button>
+      <button id="mode-flat" class="selected" aria-pressed="true" data-icon="flat">2D</button>
       <button id="mode-space" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5M12 12v10"/></svg>3D</button>
     </div>
-    <div class="project-actions">
-      <button class="button" id="history-btn" data-icon="timeline" title="Lịch sử và phiên bản" aria-label="Lịch sử và phiên bản"><span>Lịch sử</span></button>
+  </div>
+  <nav class="top-nav" aria-label="Chức năng chính">
+    <button id="library-btn" data-icon="library" aria-label="Thư viện" title="Thư viện"><span>Thư viện</span></button>
+    <button id="image-btn" data-icon="image" aria-label="Tạo từ ảnh" title="Tạo từ ảnh"><span>Tạo từ ảnh</span></button>
+  </nav>
+  <div class="header-actions">
+    <button id="new-btn" class="button secondary" aria-label="Bài mới" title="Bài mới" data-icon="plus"><span>Bài mới</span></button>
+    <button id="save-btn" class="button primary" data-icon="save" title="Lưu bài (Ctrl/Cmd + S)">Lưu bài</button>
+  </div>
+  <button class="icon-button" id="file-btn" data-icon="more" aria-label="Tệp và trợ giúp" title="Tệp và trợ giúp" popovertarget="file-menu"></button>
+  <div id="file-menu" popover>
+    <span class="save-status" id="save-status" role="status">Cục bộ</span>
       <button class="button" id="print-btn" data-icon="print" aria-label="In bài học" title="In bài học hoặc lưu PDF"><span>In bài</span></button>
       <button class="button" id="import-btn" data-icon="upload" aria-label="Nhập JSON"><span>Nhập JSON</span></button>
       <button class="button" id="export-btn" data-icon="download" aria-label="Xuất JSON"><span>Xuất JSON</span></button>
-      <button id="help-btn" data-icon="help" aria-label="Hướng dẫn và phím tắt" title="Hướng dẫn (?)"></button>
-    </div>
-  </section>
+      <button id="help-btn" class="button" data-icon="help" aria-label="Hướng dẫn và phím tắt" title="Hướng dẫn (?)">Hướng dẫn <kbd>?</kbd></button>
+  </div>
+</header>
+<main>
   <div class="workspace">
     <aside class="toolbox" aria-label="Công cụ">
-      <div class="section-title">Công cụ</div>
+      <div class="section-title">Công cụ <button id="tool-toggle" class="icon-button" data-icon="panel" aria-label="Thu gọn công cụ" title="Thu gọn công cụ" aria-expanded="true" aria-controls="tool-buttons extra-buttons"></button></div>
       <div class="tool-grid" id="tool-buttons">
 
         <button data-tool="fold" class="tool active" aria-pressed="true"><span data-icon="fold"></span>Gấp nếp <kbd>F</kbd></button>
@@ -90,13 +90,13 @@
         <p id="measure-info" class="muted"></p>
         <div class="quick-actions" id="ruler-actions" hidden><button id="pop-ruler">Bỏ điểm</button><button id="clear-ruler">Đo lại</button></div>
       </section>
-      <section class="tool-section" id="layer-panel" hidden>
-        <h3>Mặt làm việc</h3>
+      <details class="tool-section preferences" id="layer-panel" hidden>
+        <summary data-icon="layers">Mặt làm việc <span id="layer-count"></span></summary>
         <select id="work-plane" aria-label="Mặt làm việc"></select>
         <label class="field">Dao xuyên qua<select id="layer-mode"><option value="all">Tất cả lớp mở khóa</option><option value="first">Lớp đầu tiên</option><option value="checked">Các lớp đã đánh dấu</option></select></label>
         <div id="layer-list"></div>
         <small>Ẩn để quan sát. Khóa để loại khỏi vùng cắt.</small>
-      </section>
+      </details>
       <section class="tool-section" id="line-settings" hidden>
         <label class="field">Độ rộng khe (mm)<input id="slit-width" type="number" min="0.1" max="10" step="0.1" value="0.6"></label>
         <div id="line-size" hidden>
@@ -180,9 +180,10 @@
         <button class="button secondary" id="learning-exit" data-icon="edit">Thoát để chỉnh sửa</button>
       </div>
       <div class="canvas-grid">
-        <section class="canvas-panel editor-panel">
+        <section id="editor-panel" class="canvas-panel editor-panel">
           <div class="panel-heading">
             <h2 data-icon="workspace">Bàn gấp &amp; cắt</h2>
+            <span id="paper-label">200 × 200 mm</span>
             <div class="view-actions">
               <button id="grid-btn" aria-label="Lưới và thước" aria-pressed="true" title="Lưới và thước (G)" data-icon="grid"></button>
               <button id="snap-btn" aria-label="Bám điểm" aria-pressed="true" title="Bám điểm" data-icon="magnet"></button>
@@ -202,7 +203,6 @@
               <button id="path-cancel">Hủy</button><button id="path-region">Khép vùng</button>
               <button class="accent" id="path-apply">Cắt theo nét</button>
             </div>
-            <div class="canvas-corner"><span id="paper-label">200 × 200 mm</span></div>
             <div id="cursor-hud" class="cursor-hud" hidden aria-hidden="true"></div>
             <div id="shape-confirm" class="floating-bar shape-confirm" hidden role="group" aria-label="Xác nhận vết cắt">
               <span id="shape-summary">Xem trước vết cắt</span>
@@ -214,17 +214,19 @@
           </div>
           <div class="canvas-caption"><span id="tool-hint">Chọn 2 điểm cho nếp gấp, sau đó chọn phía cần lật.</span><span id="pointer-label">— mm</span></div>
         </section>
+        <div id="pane-divider" role="separator" tabindex="0" aria-label="Độ rộng bàn gấp" aria-orientation="vertical" aria-controls="editor-panel" aria-valuemin="30" aria-valuemax="70" aria-valuenow="50" title="Kéo để đổi độ rộng · Nhấp đúp để chia đều"></div>
         <section class="canvas-panel result-panel">
           <div class="panel-heading"><h2 data-icon="layers"><span id="result-title">Thành phẩm</span></h2><div class="segmented" role="group" aria-label="Kiểu xem thành phẩm"><button id="preview-flat" class="selected">Trải phẳng</button><button id="preview-folded">Đang gấp</button></div>
+            <button id="mat-toggle" class="icon-button" aria-pressed="true" aria-label="Nền tối cho thành phẩm" data-icon="contrast" title="Đổi nền sáng hoặc tối"></button>
             <button id="expand-preview" aria-label="Phóng to thành phẩm" title="Phóng to thành phẩm" data-icon="expand"></button>
-          </div>
-          <div id="space-wrap" class="canvas-wrap" hidden>
             <div class="space-bar"><select id="camera-view" aria-label="Góc nhìn"><option value="iso">Phối cảnh</option><option value="top">Trên</option><option value="bottom">Dưới</option><option value="front">Trước</option><option value="back">Sau</option><option value="left">Trái</option><option value="right">Phải</option></select>
               <select id="pick-mode" aria-label="Chọn đối tượng"><option value="face">Mặt</option><option value="edge">Cạnh</option><option value="vertex">Đỉnh</option></select>
               <button id="reset-camera" data-icon="fit" title="Đặt lại góc nhìn" aria-label="Đặt lại góc nhìn"></button>
               <button id="scene-options" data-icon="sliders" title="Đồ họa và giấy mềm" aria-label="Đồ họa và giấy mềm"></button>
               <button id="expand-space" data-icon="expand" aria-label="Mở rộng 3D"></button>
             </div>
+          </div>
+          <div id="space-wrap" class="canvas-wrap" hidden>
             <div id="metrics" hidden></div>
             <div id="space-hint" role="status"></div>
             <div class="space-angle" id="space-angle" hidden>
@@ -236,7 +238,7 @@
               <button id="bend-reset" title="Hủy chỉnh góc" aria-label="Hủy chỉnh góc">×</button>
             </div>
           </div>
-          <div class="canvas-wrap result-wrap">
+          <div class="canvas-wrap result-wrap dark-mat">
             <svg id="preview" role="img" aria-label="Kết quả giấy sau các thao tác"></svg>
             <button id="crease-toggle" class="chip-toggle" aria-pressed="true" title="Hiện/ẩn nếp gấp khi trải phẳng (N)"><span class="crease-swatch" aria-hidden="true"></span>Nếp gấp</button>
             <div class="canvas-controls">
@@ -246,22 +248,23 @@
           <div class="canvas-caption result-meta"><div id="palette" role="group" aria-label="Màu giấy"></div><span id="area-label">100% diện tích giấy</span><span id="pieces-label">1 mảnh</span></div>
         </section>
       </div>
-      <section class="step-detail">
-        <span class="detail-icon" data-icon="fold"></span>
-        <div class="step-description">
-          <span class="eyebrow" id="step-counter">SẴN SÀNG ĐỂ BẮT ĐẦU</span>
-          <h3 id="step-title">Một tờ giấy. Vô số khả năng.</h3>
-          <p id="step-text">Thử gấp dọc, gấp ngang rồi cắt một góc. Hoặc mở mẫu trong thư viện.</p>
-          <p id="next-step-text" class="next-step"></p>
-        </div>
-        <button class="button secondary" id="note-btn" disabled data-icon="edit">Ghi chú bước</button>
-      </section>
-      <section class="timeline-panel">
+      <section class="timeline-panel" aria-label="Các bước bài học">
         <div class="timeline-heading">
-          <h2 data-icon="timeline">Các bước <span id="timeline-total"></span></h2>
+          <div class="step-detail">
+            <span class="detail-icon" data-icon="fold"></span>
+            <div class="step-description">
+              <span class="eyebrow" id="step-counter">SẴN SÀNG ĐỂ BẮT ĐẦU</span>
+              <h3 id="step-title">Một tờ giấy. Vô số khả năng.</h3>
+              <p id="step-text">Thử gấp dọc, gấp ngang rồi cắt một góc. Hoặc mở mẫu trong thư viện.</p>
+              <p id="next-step-text" class="next-step"></p>
+            </div>
+            <button class="button secondary" id="note-btn" disabled data-icon="edit" title="Ghi chú bước" aria-label="Ghi chú bước"></button>
+          </div>
           <div class="transport"><button id="first-btn" class="icon-button" aria-label="Về đầu" data-icon="first"></button><button id="prev-btn" class="icon-button" aria-label="Bước trước" data-icon="prev"></button><button id="play-btn" class="play-button" aria-label="Phát bài học" data-icon="play"></button><button id="next-btn" class="icon-button" aria-label="Bước sau" data-icon="next"></button><button id="last-btn" class="icon-button" aria-label="Về cuối" data-icon="last"></button></div>
-          <label class="speed-label">Mỗi bước<select id="play-speed"><option value="1000">1 giây</option><option value="2500" selected>2,5 giây</option><option value="5000">5 giây</option><option value="10000">10 giây</option></select></label>
+          <label class="speed-label">Mỗi bước<select aria-label="Mỗi bước" id="play-speed"><option value="1000">1 giây</option><option value="2500" selected>2,5 giây</option><option value="5000">5 giây</option><option value="10000">10 giây</option></select></label>
+          <button class="button" id="history-btn" data-icon="timeline" title="Lịch sử và phiên bản" aria-label="Lịch sử và phiên bản"><span>Lịch sử</span></button>
           <button class="text-button" id="play-mode" data-icon="play">Chế độ học</button>
+          <button id="timeline-toggle" data-icon="collapse" class="icon-button" title="Thu gọn các bước" aria-label="Thu gọn các bước" aria-expanded="true" aria-controls="timeline scrubber"></button>
         </div>
         <div id="timeline" class="timeline" aria-label="Các bước bài học"></div>
         <input type="range" min="0" max="0" value="0" id="scrubber" aria-label="Tua đến bước">
@@ -292,12 +295,12 @@
   <div class="dialog-header"><h2 id="scene-title">Không gian 3D</h2><button data-close="scene-dialog" class="icon-button" aria-label="Đóng">×</button></div>
   <div class="dual-fields">
     <label class="field">Chất lượng<select id="quality"><option value="auto">Tự động</option><option value="eco">Tiết kiệm</option><option value="balanced">Cân bằng</option><option value="high">Cao</option><option value="ultra">Ultra</option></select></label>
-    <label class="field">Phông nền<select id="scene-bg"><option value="desk">Bàn gỗ</option><option value="light">Sáng</option><option value="dark">Tối</option><option value="clear">Trong suốt</option></select></label>
+    <label class="field">Phông nền<select id="scene-bg"><option value="light">Sáng</option><option value="desk">Bàn gỗ</option><option value="dark">Tối</option><option value="clear">Trong suốt</option></select></label>
     <label class="field">Tách lớp (mm)<input type="range" id="layer-gap" min="0" max="40" step=".2" value="0"></label>
     <label class="field">Loại giấy<select id="paper-type"><option value="origami">Origami</option><option value="thin">Giấy mỏng</option><option value="office">Văn phòng</option><option value="card">Bìa cứng</option></select></label>
   </div>
   <label class="switch-label"><input type="checkbox" id="orthographic">Chiếu trực giao</label>
-  <label class="switch-label"><input type="checkbox" id="show-axes" checked>Trục XYZ</label>
+  <label class="switch-label"><input type="checkbox" id="show-axes">Trục XYZ</label>
   <label class="switch-label"><input type="checkbox" id="show-metrics">Hiệu năng và bộ nhớ</label>
   <details class="preferences tool-section"><summary>Thông số vật liệu</summary>
     <div class="dual-fields" id="material-fields"></div>
@@ -387,6 +390,7 @@
   <p id="region-error" role="alert" hidden></p>
 </dialog>
 <dialog id="help-dialog"><div class="dialog-header"><h2>Cách dùng ORI Studio</h2><button class="icon-button" data-close="help-dialog" aria-label="Đóng">×</button></div><div class="help-content">
+  <h3>Không gian làm việc</h3><p>Kéo vạch giữa hai khung để đổi độ rộng hoặc nhấp đúp để chia đều. Thu gọn các bước bằng nút mũi tên cạnh Chế độ học. Đổi nền thành phẩm bằng nút hình tròn sáng tối. Dùng nút ⋯ cạnh Lưu bài để in, nhập và xuất JSON.</p>
   <h3>Gấp giấy</h3><p>Chọn Gấp nếp, bấm 2 điểm, rồi bấm vào phía muốn lật. Bóng mờ nét đứt cho biết mép giấy sẽ nằm ở đâu sau khi lật. Hoặc dùng Gấp dọc / Gấp ngang. Nhập góc từ −180° đến 180°. Bật 3D để quan sát giấy khi gấp dở.</p>
   <h3>Không gian 3D</h3><p>Trong Thư viện, chọn Nếp đèn lồng 3D để thử. Kéo để xoay, cuộn để thu phóng và kéo chuột phải để di chuyển. Bấm vào một mặt để đặt bàn cắt vuông góc với mặt đó. Chọn lớp trong Mặt làm việc. Ẩn chỉ đổi cách xem, khóa sẽ loại mặt khỏi thao tác cắt.</p>
   <p>Ở bước gấp, kéo thanh góc hoặc bật biểu tượng bàn tay rồi kéo trực tiếp trên giấy. Nhấn Áp dụng để cập nhật, hoặc × để hủy. Dùng Lịch sử để sửa các nếp trước đó, kiểm tra những bước sau và lưu phiên bản mới.</p>

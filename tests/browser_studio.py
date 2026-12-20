@@ -23,6 +23,8 @@ with sync_playwright() as w:
         p.wait_for_timeout(450)
         p.screenshot(path=str(output/(name+'.png')),full_page=True)
     def download(selector):
+        if selector=='#export-btn':
+            p.click('#file-btn')
         with p.expect_download(timeout=35000) as event:
             p.click(selector)
         return event.value.path().read_bytes()
@@ -36,6 +38,35 @@ with sync_playwright() as w:
         p.goto(url,wait_until='networkidle')
         p.wait_for_selector('.timeline-step')
         assert p.locator('#space-wrap canvas').count()==0
+        board=p.locator('#editor-wrap')
+        initial=board.bounding_box()
+        divider=p.locator('#pane-divider')
+        divider.press('ArrowRight')
+        assert board.bounding_box()['width']>initial['width']
+        assert p.input_value('#scrubber')=='11'
+        divider.press('Enter')
+        assert board.bounding_box()['width']==initial['width']
+        rect=divider.bounding_box()
+        p.mouse.move(rect['x']+rect['width']/2,rect['y']+100)
+        p.mouse.down()
+        p.mouse.move(rect['x']-100,rect['y']+100,steps=4)
+        p.mouse.up()
+        assert board.bounding_box()['width']<initial['width']-60
+        divider.dblclick()
+        assert board.bounding_box()['width']==initial['width']
+        p.click('#timeline-toggle')
+        assert board.bounding_box()['height']>initial['height']
+        p.click('#timeline-toggle')
+        p.click('#tool-toggle')
+        assert p.locator('#tool-settings').bounding_box()['height']>300
+        p.click('#tool-toggle')
+        p.click('#mat-toggle')
+        assert p.locator('.result-wrap.dark-mat').count()==0
+        p.click('#mat-toggle')
+        p.click('#file-btn')
+        p.keyboard.press('Escape')
+        p.wait_for_selector('#file-menu',state='hidden')
+        print('PASS resizable panels, compact tools, timeline, mat and file menu')
         p.click('#library-btn')
         p.click('text=Mở 3D')
         p.wait_for_selector('#space-wrap canvas')

@@ -82,6 +82,7 @@ with sync_playwright() as p:
         page.click('#generate-lesson')
         page.wait_for_selector('#image-dialog', state='hidden')
         assert page.locator('.timeline-step').count() > 5
+        page.click('#file-btn')
         with page.expect_download() as event:
             page.click('#export-btn')
         event.value.save_as(str(OUTPUT / 'lesson.json'))

@@ -16,18 +16,19 @@ export function shapeHandles(box,pixel) {
   const {x,y,angle,w,h}=box;
   const left=x-w/2,top=y-h/2;
   const turnY=top-24*pixel;
-  const dot=(cx,cy,action,cursor,r=4.5)=>`
-    <circle cx="${cx}" cy="${cy}" r="${r*pixel}" fill="white" stroke="#14594d" stroke-width="${1.6*pixel}"/>
+  const dot=(cx,cy,action,cursor,r=5)=>`
+    <circle cx="${cx}" cy="${cy}" r="${r*pixel}" fill="white" stroke="#084e56" stroke-width="${1.9*pixel}"/>
     <circle data-handle="${action}" cx="${cx}" cy="${cy}" r="${10*pixel}" fill="transparent" cursor="${cursor}"/>`;
   const handles=rect(left,top,left+w,top+h).map(([cx,cy],i)=>
     dot(cx,cy,i,i%2?'nesw-resize':'nwse-resize'));
   return `<g transform="rotate(${angle} ${x} ${y})">
+    <rect x="${left}" y="${top}" width="${w}" height="${h}" fill="none" stroke="white" stroke-opacity=".85" stroke-width="${2.5*pixel}" pointer-events="none"/>
     <rect x="${left}" y="${top}" width="${w}" height="${h}" fill="transparent"
-      data-handle="move" cursor="move" stroke="#14594d" stroke-width="${pixel}" stroke-dasharray="${4*pixel} ${3*pixel}"/>
-    <path d="M${x} ${top}V${turnY}" stroke="#14594d" stroke-width="${pixel}"/>
+      data-handle="move" cursor="move" stroke="#084e56" stroke-width="${1.4*pixel}" stroke-dasharray="${4*pixel} ${3*pixel}"/>
+    <path d="M${x} ${top}V${turnY}" stroke="#084e56" stroke-width="${1.4*pixel}"/>
     ${handles.join('')}
     ${dot(x,turnY,'rotate','grab',6)}
-    <circle cx="${x}" cy="${turnY}" r="${2.5*pixel}" fill="#14594d" pointer-events="none"/>
+    <circle cx="${x}" cy="${turnY}" r="${2.5*pixel}" fill="#084e56" pointer-events="none"/>
     ${dot(x,y,'move','move',3)}
   </g>`;
 }

@@ -103,25 +103,27 @@ export function createScene(host,events) {
   canvas.setAttribute('aria-label','Mô hình giấy 3D');canvas.tabIndex=0;
   host.prepend(canvas);
   const scene=new T.Scene(),model=new T.Group(),marks=new T.Group(),clashes=new T.Group(),map=fibre();
-  const key=new T.DirectionalLight(0xfff3df,2.1),fill=new T.HemisphereLight(0xfffcf4,0xb5c8e2,1.75);
-  key.castShadow=true;key.shadow.mapSize.set(1536,1536);key.shadow.bias=-.0002;key.shadow.normalBias=.22;
+  const key=new T.DirectionalLight(0xfff0d8,2.45),fill=new T.HemisphereLight(0xf4f9ff,0xb8c6dc,1.6);
+  key.castShadow=true;key.shadow.mapSize.set(1536,1536);key.shadow.radius=4;key.shadow.bias=-.0002;key.shadow.normalBias=.22;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
-  const floor=new T.Mesh(new T.PlaneGeometry(10000,10000),new T.ShadowMaterial({opacity:.21}));
+  const floor=new T.Mesh(new T.PlaneGeometry(10000,10000),new T.ShadowMaterial({opacity:.17}));
   floor.receiveShadow=true;
   const axes=new T.AxesHelper(24);
   scene.add(model,marks,clashes,key,key.target,fill,floor,axes);
   const perspective=new T.PerspectiveCamera(37,1,.1,50000);
   const ortho=new T.OrthographicCamera(-1,1,1,-1,.1,50000);
   let camera=perspective,controls,entries=[],state,settings,hidden=new Set(),selected='',warning=[],affected=[],gap=0,quality='auto';
-  let size=200,center=new T.Vector3(),animation=0,active=false,soft=null,accum=0,raf=0,previous=0;
+  let fitAspect=1,size=200,center=new T.Vector3(),animation=0,active=false,soft=null,accum=0,raf=0,previous=0;
   let samples=[],idle,interacting=false,auto=1,displayed=0,selectedMode='face',drag=null,down,angleTool=false;
   const ray=new T.Raycaster(),target=new T.Vector2(),pickPlane=new T.Plane();
   function schedule() {if(active&&!raf)raf=requestAnimationFrame(draw);}
   function resize() {
-    const w=host.clientWidth,h=host.clientHeight;
+    const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h)return;
     const aspect=w/h;
-    perspective.aspect=aspect;perspective.updateProjectionMatrix();
+    perspective.aspect=aspect;
+    perspective.zoom=Math.min(1,aspect)/Math.min(1,fitAspect);
+    perspective.updateProjectionMatrix();
     ortho.top=size*.75/Math.min(1,aspect);ortho.bottom=-ortho.top;
     ortho.right=ortho.top*aspect;ortho.left=-ortho.right;ortho.updateProjectionMatrix();
     const preset={eco:.8,balanced:1,high:1.45,ultra:2};
@@ -135,7 +137,7 @@ export function createScene(host,events) {
       renderer.setSize(w,h,false);
     schedule();
   }
-  const observer=new ResizeObserver(resize);observer.observe(host);
+  const observer=new ResizeObserver(resize);observer.observe(canvas);
   let targetInterval=1000/120;
   function interact(action) {
     const budget=1000/(action==='edit'?60:120);
@@ -160,7 +162,25 @@ export function createScene(host,events) {
     const direction=V(...vectors[name]).normalize();
     camera.up.set(0,1,0);
     if(Math.abs(direction.y)>.999)camera.up.set(0,0,1);
-    camera.position.copy(center).addScaledVector(direction,size*2.55/Math.min(1,host.clientWidth/(host.clientHeight||1)));
+    // Fit the actual silhouette to the usable viewport. The angle controls
+    // and hints occupy their own rows below the drawing buffer.
+    camera.position.copy(center).addScaledVector(direction,size);
+    camera.lookAt(center);
+    const horizontal=new T.Vector3(1,0,0).applyQuaternion(camera.quaternion);
+    const vertical=new T.Vector3(0,1,0).applyQuaternion(camera.quaternion);
+    const aspect=canvas.clientWidth/(canvas.clientHeight||1)||1;
+    fitAspect=aspect;
+    const tan=Math.tan(perspective.fov*Math.PI/360);
+    let reach=size*.35,halfHeight=size*.05;
+    const point=new T.Vector3();
+    for(const entry of entries)for(const poly of entry.paths)for(const ring of poly)for(const p of ring){
+      point.set(p[0],-p[1],0).applyMatrix4(entry.body.matrix).sub(center);
+      const extent=Math.max(Math.abs(point.dot(horizontal))/aspect,Math.abs(point.dot(vertical)));
+      halfHeight=Math.max(halfHeight,extent);
+      reach=Math.max(reach,point.dot(direction)+extent*1.24/tan);
+    }
+    if(camera===ortho)camera.zoom=ortho.top/(halfHeight*1.24);
+    camera.position.copy(center).addScaledVector(direction,camera===ortho?size*2:reach);
     camera.lookAt(center);camera.updateProjectionMatrix();controls.update();schedule();
   }
   function layout() {
@@ -183,8 +203,8 @@ export function createScene(host,events) {
     const next=b.getCenter(new T.Vector3()),span=b.getSize(new T.Vector3());
     size=Math.max(30,span.x,span.y,span.z);
     if(reset){center.copy(next);resize();view();}
-    floor.position.z=b.min.z-1.8;
-    key.position.copy(next).add(V(-.75,-.55,1.6).multiplyScalar(size));
+    floor.position.z=b.min.z-.65;
+    key.position.copy(next).add(V(-.57,-.55,1.8).multiplyScalar(size));
     key.target.position.copy(next);
     Object.assign(key.shadow.camera,{left:-size,right:size,top:size,bottom:-size,near:.1,far:size*5});
     key.shadow.camera.updateProjectionMatrix();

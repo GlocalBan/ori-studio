@@ -22,6 +22,13 @@ npm test
 
 Dừng server bằng Ctrl+C. Server mặc định chỉ bind loopback, không public ra mạng. Biến môi trường `PORT` và `HOST` có thể thay đổi. Muốn dùng camera trên điện thoại qua mạng, cần phục vụ bằng HTTPS; HTTP qua IP LAN không tương đương localhost.
 
+## Chỉnh góc nhìn
+
+- Kéo thanh chia giữa hai khung để nới rộng bên cần xem. Nhấp đúp để chia đều. Khi thanh chia có tiêu điểm, dùng ← và → để chỉnh hoặc Enter để đặt lại.
+- Bấm biểu tượng lưới cạnh **Công cụ** để thu gọn danh sách. Bấm mũi tên ở cuối hàng phát để ẩn hoặc hiện dải bước.
+- Dùng nút hình tròn sáng tối cạnh **Thành phẩm** để đổi nền. Khi phóng to, khung xem giữ màu nền đã chọn.
+- Mở **⋯** cạnh **Lưu bài** để xem trạng thái lưu nháp, in bài, nhập hoặc xuất JSON và đọc hướng dẫn.
+
 ## Gấp và cắt trong không gian 3D
 
 1. Mở một bài trống. Trong **Nếp gấp**, nhập **Góc gấp mới** từ −180° đến 180°. Chọn hai điểm rồi bấm vào phía muốn lật, hoặc chọn **Gấp dọc** hay **Gấp ngang**.

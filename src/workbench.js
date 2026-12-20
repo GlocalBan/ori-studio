@@ -55,6 +55,7 @@ export function workbench(api) {
   $('layer-mode').onchange=()=>{api.redraw();buildLayers();};
   function buildLayers(){
     const list=$('layer-list');
+    $('layer-count').textContent=ids.length;
     list.replaceChildren();$('work-plane').replaceChildren(new Option('Mặt phẳng gốc',''));
     for(const [i,id] of ids.entries()) {
       const name='Mặt '+(i+1);
@@ -136,11 +137,12 @@ export function workbench(api) {
     const {lesson,states,learning}=api.read(),i=lesson.cursor,op=lesson.operations[i-1];
     model=states[i];disableAngle();alert='';warning=[];affected=[];showingDraft=false;
     try {
+      const canAdjust=op?.type==='fold'&&!op.disabled&&!learning;
+      $('space-angle').hidden=!canAdjust||checked('soft-mode');
       scene.set(model,options,reset);
-      if(op?.type==='fold'&&!op.disabled&&!learning) {
+      if(canAdjust) {
         session={before:states[i-1],op};
         setAngle(signedAngle(op));
-        $('space-angle').hidden=checked('soft-mode');
         detect(session.before,op);
       } else if(model.pieces.some(p=>p.pose))detect(model);
       else token++;
@@ -182,6 +184,7 @@ export function workbench(api) {
       finally{$('mode-space').disabled=false;}
     }
     enabled=on;token++;model=null;disableAngle();
+    $('layer-panel').open=on;
     document.body.classList.toggle('space-on',on);
     document.body.classList.remove('space-wide','expanded');
     $('space-wrap').hidden=!on;

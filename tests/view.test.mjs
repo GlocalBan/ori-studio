@@ -64,3 +64,11 @@ test('overlay helpers escape text and stay out of exported SVG',()=>{
   const exported=exportSVG(initialState(DEFAULT_PAPER));
   assert.doesNotMatch(exported,/filter|feTurbulence|data-overlay/);
 });
+
+test('flat artwork joins subdivision edges and keeps the inner contour of a cutout',()=>{
+  const sheet=applyOperation(initialState(),{type:'cut',polygon:[[60,60],[90,60],[90,90],[60,90]]});
+  const art=exportSVG(sheet,false);
+  assert.equal(sheet.pieces.length,4);
+  assert.equal(art.match(/M/g).length,2);
+  assert.match(art,/fill-rule="nonzero"/);
+});

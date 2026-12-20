@@ -1,8 +1,15 @@
+import {boundaries} from './boundaries.js';
 import {facePlane,projection,point3,sub,normal,dot,faceId,pose} from './space.js';
 import {pathData,rect,clipHalfPlane,ccw,cross,applyMatrix,inverse,reflection,distance} from './geometry.js';
 import {worldPolygon,worldBounds} from './engine.js';
 export const escapeHTML = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ICONS={
+  more:'M5 12a1 1 0 1 0-2 0 1 1 0 1 0 2 0 M13 12a1 1 0 1 0-2 0 1 1 0 1 0 2 0 M21 12a1 1 0 1 0-2 0 1 1 0 1 0 2 0',
+  flat:'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M4 10h16M10 10v10',
+  panel:'M3 4h18v16H3z M3 10h18M9 4v6M15 4v6M9 10v10M15 10v10M3 15h18',
+  list:'M4 5h1 M4 12h1 M4 19h1 M9 5h11 M9 12h11 M9 19h11',
+  collapse:'M5 9l7 7 7-7',
+
   curve:'M3 18C7 2 17 22 21 6M3 18l4-14M17 20l4-14M1 16h4v4H1zM19 4h4v4h-4z',
   pen:'M4 16 16 4l4 4L8 20H4ZM2 22h20',
   polygon:'M12 2 22 9l-4 12H6L2 9Z',
@@ -23,8 +30,8 @@ const ICONS={
   sliders:'M3 7h10 M17 7h4 M3 17h4 M11 17h10 M17 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M11 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
   eye:'M2 12Q12-4 22 12 12 28 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   rotate:'M21 10a9 9 0 1 0-3 9 M21 4v6h-6',contrast:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 3v18 M15 4v16 M18 6v12',
-  line:'M4 20 20 4 M3 17v4h4 M17 3h4v4',polyline:'M3 17 9 6l6 12 6-11',
-  fold:'M3 5h18v14H3z M3 5l9 14L21 5 M12 5v14',
+  line:'M6 18 18 6 M2 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M18 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0',polyline:'M3 18 9 6l6 12 6-11 M7 4h4v4H7Z M13 16h4v4h-4Z',
+  fold:'M3 4h18v9l-7 7H3Z M14 20v-7h7 M3 4l2 2m2 2 2 2m2 2 1 1',
   square:'M5 5h14v14H5z',triangle:'M12 4 21 20H3Z',circle:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
   ruler:'m4 16 12-12 4 4L8 20Z M9 11l2 2 M12 8l2 2 M6 14l2 2',
   hand:'M8 12V5a2 2 0 0 1 4 0v7 M12 8a2 2 0 0 1 4 0v4 M16 10a2 2 0 0 1 4 0v5c0 5-4 7-8 6-3-1-5-4-7-7-2-3 0-5 2-3l1 1',
@@ -47,11 +54,25 @@ export function hydrateIcons(root=document) {
 }
 export function fitBox(state,folded=true) {
   const b=folded?worldBounds(state):{x:0,y:0,width:state.paper.width,height:state.paper.height};
-  const size=Math.max(b.width,b.height,30),pad=size*(folded?.18:.12);
+  const size=Math.max(b.width,b.height,30),pad=size*(folded?.16:.105);
   return {x:b.x-pad-Math.max(0,30-b.width)/2,y:b.y-pad-Math.max(0,30-b.height)/2,
     width:Math.max(b.width,30)+pad*2,height:Math.max(b.height,30)+pad*2};
 }
 const pathCache=new WeakMap();
+// Merge only within one material face. Different faces can overlap after folding.
+function surfacePath(pieces,folded) {
+  if(pieces.length>1) {
+    try {
+      const contours=boundaries(pieces.map(piece=>piece.polygon));
+      const matrix=pieces[0].matrix;
+      return contours.flat().map(ring=>pathData(folded?ring.map(p=>applyMatrix(matrix,p)):ring)).join('');
+    } catch {
+      // Nearly coincident edges can fail the contour area check. Keep the
+      // original partition visible so editing can continue.
+    }
+  }
+  return pieces.map(piece=>pathData(ccw(folded?worldPolygon(piece):piece.polygon))).join('');
+}
 function paths(state,folded,mesh=false) {
   const key=[folded,mesh,state.paper.front,state.paper.back].join('/');
   let cache=pathCache.get(state);
@@ -59,16 +80,13 @@ function paths(state,folded,mesh=false) {
   if(cache.has(key))return cache.get(key);
   const groups=[];
   for(const piece of state.pieces) {
-    const poly=folded?worldPolygon(piece):piece.polygon;
     const m=piece.matrix,front=!folded||m[0]*m[3]-m[1]*m[2]>0;
     const fill=front?state.paper.front:state.paper.back;
-    const d=pathData(ccw(poly));
-    if(mesh){groups.push({fill,d});continue;}
-    // Adjacent same-color pieces share one path to avoid antialias seams.
-    if(groups.length&&groups.at(-1).fill===fill)groups.at(-1).d+=d;
-    else groups.push({fill,d});
+    const id=folded?faceId(piece):'sheet';
+    if(mesh||!groups.length||groups.at(-1).id!==id)groups.push({id,fill,pieces:[]});
+    groups.at(-1).pieces.push(piece);
   }
-  const markup=groups.map(g=>`<path d="${g.d}" fill="${g.fill}" fill-rule="nonzero"${mesh?' stroke="#745f50" stroke-width=".22"':''}/>`).join('');
+  const markup=groups.map(g=>`<path d="${surfacePath(g.pieces,folded)}" fill="${g.fill}" fill-rule="nonzero"${mesh?' stroke="#745f50" stroke-width=".22"':''}/>`).join('');
   if(cache.size>=5) cache.clear();
   cache.set(key,markup);
   return markup;
@@ -78,14 +96,15 @@ function paths(state,folded,mesh=false) {
    all expressed in millimetres so the texture scales with the sheet. UI only. */
 function paperFilter(id) {
   return `<filter id="${id}" x="-12%" y="-12%" width="124%" height="130%" color-interpolation-filters="sRGB">`+
-    `<feGaussianBlur in="SourceAlpha" stdDeviation="2.2" result="ambientBlur"/><feOffset in="ambientBlur" dy="2.2" result="ambientOffset"/>`+
-    `<feFlood flood-color="#1d3328" flood-opacity=".18"/><feComposite in2="ambientOffset" operator="in" result="ambient"/>`+
+    `<feGaussianBlur in="SourceAlpha" stdDeviation="2.8" result="ambientBlur"/><feOffset in="ambientBlur" dy="2.65" result="ambientOffset"/>`+
+    `<feFlood flood-color="#081023" flood-opacity=".27"/><feComposite in2="ambientOffset" operator="in" result="ambient"/>`+
     `<feGaussianBlur in="SourceAlpha" stdDeviation=".3" result="contactBlur"/><feOffset in="contactBlur" dy=".35" result="contactOffset"/>`+
-    `<feFlood flood-color="#1d3328" flood-opacity=".24"/><feComposite in2="contactOffset" operator="in" result="contact"/>`+
+    `<feFlood flood-color="#15101b" flood-opacity=".38"/><feComposite in2="contactOffset" operator="in" result="contact"/>`+
+    `<feOffset in="SourceAlpha" dy=".48" result="rimOffset"/><feFlood flood-color="#332028" flood-opacity=".5"/><feComposite in2="rimOffset" operator="in" result="rim"/>`+
     `<feTurbulence type="fractalNoise" baseFrequency="1.15" numOctaves="2" seed="11" result="noise"/>`+
-    `<feColorMatrix in="noise" type="matrix" values="0 0 0 0 .13  0 0 0 0 .2  0 0 0 0 .16  .16 0 0 0 -.058" result="grain"/>`+
+    `<feColorMatrix in="noise" type="matrix" values="0 0 0 0 .13  0 0 0 0 .2  0 0 0 0 .16  .1 0 0 0 -.035" result="grain"/>`+
     `<feComposite in="grain" in2="SourceAlpha" operator="in" result="grainIn"/>`+
-    `<feMerge><feMergeNode in="ambient"/><feMergeNode in="contact"/><feMergeNode in="SourceGraphic"/><feMergeNode in="grainIn"/></feMerge></filter>`;
+    `<feMerge><feMergeNode in="ambient"/><feMergeNode in="contact"/><feMergeNode in="rim"/><feMergeNode in="SourceGraphic"/><feMergeNode in="grainIn"/></feMerge></filter>`;
 }
 
 /** Fold creases in flat (unfolded) paper coordinates, for every fold before `cursor`.
@@ -118,7 +137,7 @@ export function creaseSegments(operations,states,cursor=operations.length) {
   }
   return out;
 }
-function clipLineToConvex(poly,a,b) {
+function clipLineToConvex(poly,a,b,segment=false) {
   const dx=b[0]-a[0],dy=b[1]-a[1],len2=dx*dx+dy*dy;
   if(len2<1e-12) return null;
   const ts=[];
@@ -131,16 +150,30 @@ function clipLineToConvex(poly,a,b) {
     }
   }
   if(ts.length<2) return null;
-  const lo=Math.min(...ts),hi=Math.max(...ts);
+  const lo=Math.max(segment?0:-Infinity,Math.min(...ts)),hi=Math.min(segment?1:Infinity,Math.max(...ts));
   if(hi-lo<1e-9) return null;
   return [[a[0]+lo*dx,a[1]+lo*dy],[a[0]+hi*dx,a[1]+hi*dy]];
 }
+// Project the inset from the original sheet, clipping out holes and discarded paper.
+function marginPath(state,margin) {
+  const {width,height}=state.paper;
+  if(margin<=0||margin*2>=Math.min(width,height))return '';
+  const corners=rect(margin,margin,width-margin,height-margin);
+  let d='';
+  for(const piece of state.pieces)for(let i=0;i<4;i++){
+    const segment=clipLineToConvex(piece.polygon,corners[i],corners[(i+1)%4],true);
+    if(!segment)continue;
+    const [a,b]=segment.map(p=>applyMatrix(piece.matrix,p));
+    d+=`M${a}L${b}`;
+  }
+  return d?`<path d="${d}" fill="none" stroke="#243b54" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="5 4" opacity=".42"/>`:'';
+}
 function creaseMarkup(creases,clipId,width) {
   if(!creases.length) return '';
-  const w=Math.max(.35,width*.0024);
+  const w=Math.max(.4,width*.0033);
   const lines=creases.map(({a,b,kind})=>{
     const dash=kind==='mountain'?`${w*9} ${w*2.6} ${w*1.6} ${w*2.6}`:`${w*6.5} ${w*3.2}`;
-    return `<path d="M${a}L${b}" stroke="${kind==='mountain'?'#7a3b2a':'#1f3a2e'}" stroke-opacity="${kind==='mountain'?.55:.5}" stroke-width="${w}" stroke-dasharray="${dash}" stroke-linecap="round"/>`;
+    return `<path d="M${a}L${b}" stroke="${kind==='mountain'?'#7a3b2a':'#1f3a2e'}" stroke-opacity="${kind==='mountain'?.76:.72}" stroke-width="${w}" stroke-dasharray="${dash}" stroke-linecap="round"/>`;
   }).join('');
   return `<g clip-path="url(#${clipId})" pointer-events="none">${lines}</g>`;
 }
@@ -165,36 +198,42 @@ export function renderSVG(svg,state,options={}) {
     const width=svg.clientWidth*pixel,height=svg.clientHeight*pixel;
     const left=box.x+(box.width-width)/2,top=box.y+(box.height-height)/2;
     const step=gridSize*Math.max(1,Math.ceil(pixel*7/gridSize));
-    const tick=step*Math.ceil(36*pixel/step);
-    guides+=`<pattern id="${id}-grid" width="${step}" height="${step}" x="${-step/2}" y="${-step/2}" patternUnits="userSpaceOnUse"><circle cx="${step/2}" cy="${step/2}" r="${.85*pixel}" fill="#b6c2ba"/></pattern>`;
+    const divisions=Math.ceil(46*pixel/step);
+    guides+=`<pattern id="${id}-grid" width="${step}" height="${step}" x="${-step/2}" y="${-step/2}" patternUnits="userSpaceOnUse"><circle cx="${step/2}" cy="${step/2}" r="${.94*pixel}" fill="#a8b8c7"/></pattern>`;
     guides+=`<rect x="${left}" y="${top}" width="${width}" height="${height}" fill="url(#${id}-grid)"/>`;
-    const ruler=(horizontal)=>{
+    const edge=23*pixel;
+    function ruler(horizontal) {
       const start=horizontal?left:top,extent=horizontal?width:height;
-      let marks='';
-      for(let i=Math.ceil((start+25*pixel)/tick);i*tick<start+extent-9*pixel;i++) {
-        const p=i*tick;
-        const [x,y]=horizontal?[p,top+12*pixel]:[left+12*pixel,p];
+      let marks='',ticks='';
+      for(let i=Math.ceil((start+edge)/step);i*step<start+extent;i++) {
+        const p=i*step,major=i%divisions===0,len=(major?6:3)*pixel;
+        ticks+=horizontal?`M${p} ${top+edge}v${-len}`:`M${left+edge} ${p}h${-len}`;
+        if(!major||p<start+edge+10*pixel||p>start+extent-12*pixel)continue;
+        const [x,y]=horizontal?[p,top+13*pixel]:[left+13*pixel,p];
         const rotation=horizontal?'':` transform="rotate(-90 ${x} ${y})"`;
         marks+=`<text x="${x}" y="${y}"${rotation}>${p}</text>`;
       }
-      return marks;
-    };
-    guides+=`<g fill="#64776d" font-size="${10*pixel}" text-anchor="middle">${ruler(true)}${ruler(false)}</g>`;
+      return `<path stroke="#91a5b7" stroke-width="${pixel}" d="${ticks}"/>`+marks;
+    }
+    guides+=`<path fill="#e9eff5" d="M${left} ${top}h${width}v${edge}H${left+edge}V${top+height}H${left}Z"/>`;
+    guides+=`<g fill="#435871" font-size="${11.5*pixel}" font-weight="500" text-anchor="middle">${ruler(true)}${ruler(false)}</g>`;
   }
-  if(paperGuide) guides+=`<path d="${pathData(rect(0,0,w,h))}" fill="none" stroke="#9faf9e" stroke-width="${pixel}" stroke-dasharray="${4*pixel} ${4*pixel}"/>`;
-  const inner=margin>0&&margin*2<Math.min(w,h)?`<path d="${pathData(rect(margin,margin,w-margin,h-margin))}" fill="none" stroke="#566e53" stroke-width="${.8*pixel}" stroke-dasharray="${3*pixel} ${3*pixel}" opacity=".45"/>`:'';
+  // The unfolded sheet border only has meaning on the original working plane.
+  const flat=paperGuide&&!state.pieces.some(p=>p.face||p.pose);
+  if(flat) guides+=`<path d="${pathData(rect(0,0,w,h))}" fill="none" stroke="#8096aa" stroke-width="${pixel}" stroke-dasharray="${4*pixel} ${4*pixel}"/>`;
   if(same) {
     same.innerHTML=guides;
     renderOverlay(svg,overlay);
     return;
   }
+  const inner=marginPath(state,margin);
   const paper=paths(state,folded,mesh);
   let creaseLayer='';
   // Use one continuous light gradient across the entire sheet to avoid
   // seams along the convex decomposition of cuts.
   let finish='';
   if(texture) {
-    defs+=`<linearGradient id="${id}-light" x1="0" y1="0" x2=".72" y2="1"><stop stop-color="#fff5d6" stop-opacity=".23"/><stop offset=".52" stop-color="#fff" stop-opacity=".015"/><stop offset="1" stop-color="#411707" stop-opacity=".105"/></linearGradient>`;
+    defs+=`<linearGradient id="${id}-light" x1="0" y1="0" x2=".72" y2="1"><stop stop-color="#fff5d6" stop-opacity=".24"/><stop offset=".52" stop-color="#fff" stop-opacity=".02"/><stop offset="1" stop-color="#581827" stop-opacity=".135"/></linearGradient>`;
     // Painting the same paths directly avoids a giant SVG clip path for perforated sheets.
     finish=paper.replace(/fill="#[0-9a-f]+"/gi,`fill="url(#${id}-light)"`);
   }
@@ -202,7 +241,7 @@ export function renderSVG(svg,state,options={}) {
     defs+=`<mask id="${id}-mask" mask-type="alpha">${paper}</mask>`;
     creaseLayer=creaseMarkup(creases,id+'-mask',Math.max(w,h)).replace('clip-path=', 'mask=');
     if(texture&&creases.length<120) {
-      const depth=Math.min(w,h)*.065;
+      const depth=Math.min(w,h)*.16;
       defs+=`<linearGradient id="${id}-ridge" x1="0" y1="0" x2="0" y2="1">
         <stop stop-color="#60240d" stop-opacity="0"/>
         <stop offset=".49" stop-color="#60240d" stop-opacity=".14"/>
@@ -303,20 +342,20 @@ export function snapIndicator(snap,scale=1) {
 }
 /** Readable dimension label with a soft background; constant on-screen size. */
 export function dimensionBadge(x,y,text,scale=1) {
-  const font=11*scale,padX=6*scale,height=font*1.7,width=String(text).length*font*.58+padX*2;
+  const font=12*scale,padX=6*scale,height=font*1.7,width=String(text).length*font*.58+padX*2;
   return `<g pointer-events="none"><rect x="${x-width/2}" y="${y-height/2}" width="${width}" height="${height}" rx="${height/2}" fill="#22362f" fill-opacity=".88"/>`+
     `<text x="${x}" y="${y+font*.36}" text-anchor="middle" fill="#ffffff" font-size="${font}" font-weight="600" font-family="Inter,Segoe UI,sans-serif">${escapeHTML(text)}</text></g>`;
 }
 export function operationOverlay(op,state,{draft=false,scale=.5}={}) {
   if(!op||op.disabled) return '';
-  if(op.type==='profile')return op.regions.map(rings=>`<path d="${rings.map(pathData).join('')}" fill-rule="evenodd" fill="#d85434" fill-opacity=".24" stroke="#9c381e" stroke-width="${1.5*scale}" stroke-dasharray="${5*scale} ${3*scale}"/>`).join('');
-  if(op.type==='slit') return `<polyline points="${op.points.join(' ')}" fill="none" stroke="#ad5141" stroke-width="${op.width??.6}" stroke-linecap="square" stroke-linejoin="round"/>`+
-    op.points.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="${Math.max(1.2,3*scale)}" fill="#fffefa" stroke="#ad5141" stroke-width="${Math.max(.5,1.2*scale)}"/>`).join('');
+  if(op.type==='profile')return op.regions.map(rings=>`<path d="${rings.map(pathData).join('')}" fill-rule="evenodd" fill="#c92353" fill-opacity=".2" stroke="#911b40" stroke-width="${1.5*scale}" stroke-dasharray="${5*scale} ${3*scale}"/>`).join('');
+  if(op.type==='slit') return `<polyline points="${op.points.join(' ')}" fill="none" stroke="#991e40" stroke-width="${Math.max(op.width??.6,1.75*scale)}" stroke-linecap="square" stroke-linejoin="round"/>`+
+    op.points.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="${4.5*scale}" fill="white" stroke="#991e40" stroke-width="${1.7*scale}"/>`).join('');
   if(op.type==='region'&&op.keep==='inside') {
     const {x,y,width,height}=worldBounds(state);
     return `<path d="${pathData(rect(x,y,x+width,y+height))}${pathData(op.polygon)}" fill-rule="evenodd" fill="#cf624c" fill-opacity=".24"/><path d="${pathData(op.polygon)}" fill="none" stroke="#ad5141" stroke-width=".9" stroke-dasharray="2 1"/>`;
   }
-  if(op.type==='cut'||op.type==='region') return `<path d="${pathData(op.polygon)}" fill="#cf624c" fill-opacity="${draft?.2:.26}" stroke="#ad5141" stroke-width=".9" stroke-dasharray="2 1"/>`;
+  if(op.type==='cut'||op.type==='region') return `<path d="${pathData(op.polygon)}" fill="#c92353" fill-opacity="${draft?.2:.26}" stroke="#911b40" stroke-width="${1.8*scale}" stroke-dasharray="${6*scale} ${3*scale}"/>`;
   if(op.type==='fold') {
     const [a,b]=[op.a,op.b],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
     if(len<.01) return '';

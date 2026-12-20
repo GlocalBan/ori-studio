@@ -97,6 +97,7 @@ with sync_playwright() as p:
   assert page.locator('#lesson-title').input_value()=='Silhouette t\u1eeb \u1ea3nh'
   page.wait_for_timeout(400);page.screenshot(path=str(out/'ori-studio-silhouette.png'),full_page=True);ok('image example produces a real cut lesson and silhouette')
   for button,ext in [('#export-btn','.json'),('#svg-export','.svg'),('#png-export','.png')]:
+   if button=='#export-btn':page.click('#file-btn')
    with page.expect_download(timeout=10000) as event:page.click(button)
    download=event.value;assert download.suggested_filename.endswith(ext);download.save_as(str(out/('export'+ext)))
   assert json.loads((out/'export.json').read_text())['schemaVersion']==1
