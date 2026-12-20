@@ -1,0 +1,317 @@
+{
+  "schemaVersion": 1,
+  "title": "Silhouette từ ảnh",
+  "paper": {
+    "width": 200,
+    "height": 200,
+    "front": "#e49371",
+    "back": "#f9dfcc"
+  },
+  "operations": [
+    {
+      "type": "fold",
+      "a": [
+        100,
+        0
+      ],
+      "b": [
+        100,
+        200
+      ],
+      "side": -1,
+      "kind": "valley",
+      "note": "Gấp nửa phải sang trái theo trục dọc ở giữa tờ giấy."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          0,
+          0
+        ],
+        [
+          100,
+          0
+        ],
+        [
+          100,
+          12.5
+        ],
+        [
+          0,
+          12.5
+        ]
+      ],
+      "note": "Bỏ vùng nền tại x=0.0, y=0.0 mm; rộng 100.0 mm, cao 12.5 mm. Vùng nằm bên trong cần dao cắt/đục lỗ, không chỉ kéo."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          0,
+          12.5
+        ],
+        [
+          37.5,
+          12.5
+        ],
+        [
+          37.5,
+          25
+        ],
+        [
+          0,
+          25
+        ]
+      ],
+      "note": "Bỏ vùng nền tại x=0.0, y=12.5 mm; rộng 37.5 mm, cao 12.5 mm. Vùng nằm bên trong cần dao cắt/đục lỗ, không chỉ kéo."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          62.5,
+          12.5
+        ],
+        [
+          100,
+          12.5
+        ],
+        [
+          100,
+          25
+        ],
+        [
+          62.5,
+          25
+        ]
+      ],
+      "note": "Bỏ vùng nền tại x=62.5, y=12.5 mm; rộng 37.5 mm, cao 12.5 mm. Vùng nằm bên trong cần dao cắt/đục lỗ, không chỉ kéo."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          0,
+          25
+        ],
+        [
+          25,
+          25
+        ],
+        [
+          25,
+          37.5
+        ],
+        [
+          0,
+          37.5
+        ]
+      ],
+      "note": "Bỏ vùng nền tại x=0.0, y=25.0 mm; rộng 25.0 mm, cao 12.5 mm. Vùng nằm bên trong cần dao cắt/đục lỗ, không chỉ kéo."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          87.5,
+          25
+        ],
+        [
+          100,
+          25
+        ],
+        [
+          100,
+          37.5
+        ],
+        [
+          87.5,
+          37.5
+        ]
+      ],
+      "note": "Bỏ vùng nền tại x=87.5, y=25.0 mm; rộng 12.5 mm, cao 12.5 mm. Vùng nằm bên trong cần dao cắt/đục lỗ, không chỉ kéo."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          0,
+          37.5
+        ],
+        [
+          12.5,
+          37.5
+        ],
+        [
+          12.5,
+          200
+        ],
+        [
+          0,
+          200
+        ]
+      ],
+      "note": "Bỏ vùng nền tại x=0.0, y=37.5 mm; rộng 12.5 mm, cao 162.5 mm. Vùng nằm bên trong cần dao cắt/đục lỗ, không chỉ kéo."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          12.5,
+          87.5
+        ],
+        [
+          25,
+          87.5
+        ],
+        [
+          25,
+          200
+        ],
+        [
+          12.5,
+          200
+        ]
+      ],
+      "note": "Bỏ vùng nền tại x=12.5, y=87.5 mm; rộng 12.5 mm, cao 112.5 mm. Vùng nằm bên trong cần dao cắt/đục lỗ, không chỉ kéo."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          25,
+          112.5
+        ],
+        [
+          37.5,
+          112.5
+        ],
+        [
+          37.5,
+          200
+        ],
+        [
+          25,
+          200
+        ]
+      ],
+      "note": "Bỏ vùng nền tại x=25.0, y=112.5 mm; rộng 12.5 mm, cao 87.5 mm. Vùng nằm bên trong cần dao cắt/đục lỗ, không chỉ kéo."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          37.5,
+          125
+        ],
+        [
+          50,
+          125
+        ],
+        [
+          50,
+          200
+        ],
+        [
+          37.5,
+          200
+        ]
+      ],
+      "note": "Bỏ vùng nền tại x=37.5, y=125.0 mm; rộng 12.5 mm, cao 75.0 mm. Vùng nằm bên trong cần dao cắt/đục lỗ, không chỉ kéo."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          50,
+          137.5
+        ],
+        [
+          62.5,
+          137.5
+        ],
+        [
+          62.5,
+          200
+        ],
+        [
+          50,
+          200
+        ]
+      ],
+      "note": "Bỏ vùng nền tại x=50.0, y=137.5 mm; rộng 12.5 mm, cao 62.5 mm. Vùng nằm bên trong cần dao cắt/đục lỗ, không chỉ kéo."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          62.5,
+          150
+        ],
+        [
+          75,
+          150
+        ],
+        [
+          75,
+          200
+        ],
+        [
+          62.5,
+          200
+        ]
+      ],
+      "note": "Bỏ vùng nền tại x=62.5, y=150.0 mm; rộng 12.5 mm, cao 50.0 mm. Vùng nằm bên trong cần dao cắt/đục lỗ, không chỉ kéo."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          75,
+          162.5
+        ],
+        [
+          87.5,
+          162.5
+        ],
+        [
+          87.5,
+          200
+        ],
+        [
+          75,
+          200
+        ]
+      ],
+      "note": "Bỏ vùng nền tại x=75.0, y=162.5 mm; rộng 12.5 mm, cao 37.5 mm. Vùng nằm bên trong cần dao cắt/đục lỗ, không chỉ kéo."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          87.5,
+          175
+        ],
+        [
+          100,
+          175
+        ],
+        [
+          100,
+          200
+        ],
+        [
+          87.5,
+          200
+        ]
+      ],
+      "note": "Bỏ vùng nền tại x=87.5, y=175.0 mm; rộng 12.5 mm, cao 25.0 mm. Vùng nằm bên trong cần dao cắt/đục lỗ, không chỉ kéo."
+    },
+    {
+      "type": "unfold",
+      "note": "Mở hết nếp gấp, giữ lại silhouette. Các vùng tách rời không tự dính vào nhau."
+    }
+  ],
+  "cursor": 15
+}

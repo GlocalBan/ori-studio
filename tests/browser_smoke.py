@@ -1,0 +1,69 @@
+"""Real-origin browser test. Start npm run dev first. No storage stubs.
+
+This suite is supplied for the target environment; it was NOT executed in the
+restricted authoring browser. It creates isolated browser data, not user data.
+"""
+from pathlib import Path
+import json
+import os
+from playwright.sync_api import sync_playwright
+
+BASE_URL = os.environ.get('ORI_BASE_URL', 'http://127.0.0.1:5173')
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / 'artifacts' / 'native-smoke'
+OUTPUT.mkdir(parents=True, exist_ok=True)
+
+with sync_playwright() as p:
+    options = {'headless': True}
+    if os.environ.get('CHROMIUM_PATH'):
+        options['executable_path'] = os.environ['CHROMIUM_PATH']
+    browser = p.chromium.launch(**options)
+    context = browser.new_context(viewport={'width': 1440, 'height': 1100})
+    page = context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.on('dialog', lambda dialog: dialog.accept())
+    try:
+        page.goto(BASE_URL, wait_until='networkidle')
+        page.wait_for_selector('.timeline-step')
+        page.click('#new-btn')
+        page.fill('#lesson-title', 'Native smoke lesson')
+        page.click('#fold-v')
+        page.click('#fold-h')
+        assert page.locator('.timeline-step').count() == 3
+        page.click('#undo-btn')
+        assert page.locator('.timeline-step.active').get_attribute('data-step') == '1'
+        page.click('#redo-btn')
+        page.click('#save-btn')
+        page.wait_for_timeout(700)
+        page.reload(wait_until='networkidle')
+        page.wait_for_selector('.timeline-step')
+        assert page.locator('#lesson-title').input_value() == 'Native smoke lesson'
+        assert page.locator('.timeline-step').count() == 3
+        page.click('#library-btn')
+        assert page.locator('#saved-list .lesson-card').count() == 1
+        page.click('[data-close="library-dialog"]')
+        page.click('#image-btn')
+        page.click('#image-example')
+        page.click('#generate-lesson')
+        assert page.locator('.timeline-step').count() > 5
+        with page.expect_download() as event:
+            page.click('#export-btn')
+        event.value.save_as(str(OUTPUT / 'lesson.json'))
+        assert json.loads((OUTPUT / 'lesson.json').read_text())['schemaVersion'] == 1
+        page.wait_for_timeout(700)
+        # Test the real service worker after it becomes active.
+        page.evaluate('navigator.serviceWorker.ready')
+        page.reload(wait_until='networkidle')
+        page.wait_for_selector('.timeline-step')
+        page.wait_for_function('navigator.serviceWorker.controller !== null')
+        context.set_offline(True)
+        page.reload(wait_until='load')
+        page.wait_for_selector('.timeline-step')
+        assert page.locator('.timeline-step').count() > 5
+        context.set_offline(False)
+        assert not errors, errors
+        page.screenshot(path=str(OUTPUT / 'desktop.png'), full_page=True)
+        print('PASS: real-origin folding, replay, IndexedDB reload, library, image planner, JSON export, offline reload.')
+    finally:
+        browser.close()

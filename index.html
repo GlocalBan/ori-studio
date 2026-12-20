@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5f0"><meta name="description" content="ORI Studio - gap giay, cat giay va luu tung buoc thanh bai hoc.">
+  <title>ORI Studio | Paper, possibilities.</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css">
+  <script type="module" src="src/app.js"></script>
+</head>
+<body>
+<header class="app-header">
+  <a class="brand" href="./" aria-label="ORI Studio"><span class="brand-mark"><svg viewBox="0 0 32 32" fill="none"><path d="M3 9 28 4 21 28 13 18 3 9Z" stroke="currentColor" stroke-width="1.7"/><path d="M28 4 13 18 21 28M3 9l16 4" stroke="currentColor" stroke-width="1.7"/></svg></span><span>ORI<span class="brand-sub">PAPER STUDIO</span></span></a>
+  <nav class="top-nav" aria-label="Chuc nang chinh"><button class="nav-active" id="studio-tab">Studio</button><button id="library-btn">Thư viện</button><button id="image-btn">Ảnh → bài học <span class="tiny-badge">BETA</span></button></nav>
+  <div class="header-actions"><span class="save-status" id="save-status" role="status">Cục bộ</span><button id="new-btn" class="button secondary">+ Bài mới</button><button id="save-btn" class="button primary" data-icon="save">Lưu bài</button></div>
+</header>
+<main>
+  <section class="project-heading"><div><span class="eyebrow">YOUR NEXT FOLD STARTS HERE</span><div class="title-row"><input id="lesson-title" maxlength="120" aria-label="Ten bai hoc" value="Bài gấp đầu tiên"><span class="version-pill">MVP 0.1</span></div><p>Gấp một nếp. Cắt một đường. Tạo điều bất ngờ.</p></div><div class="project-actions"><button class="button secondary" id="import-btn" data-icon="upload">Nhập JSON</button><button class="button secondary" id="export-btn" data-icon="download">Xuất JSON</button><button class="icon-button" id="help-btn" aria-label="Huong dan va phim tat">?</button></div></section>
+  <div class="workspace">
+    <aside class="toolbox" aria-label="Cong cu">
+      <div class="section-title">BỘ CÔNG CỤ <span>01</span></div>
+      <div class="tool-grid" id="tool-buttons">
+        <button data-tool="fold" class="tool active" aria-pressed="true"><span data-icon="fold"></span>Gấp nếp <kbd>F</kbd></button>
+        <button data-tool="line" class="tool" aria-pressed="false"><span data-icon="line"></span>Cắt thẳng <kbd>L</kbd></button>
+        <button data-tool="polyline" class="tool" aria-pressed="false"><span data-icon="polyline"></span>Cắt nối đoạn <kbd>P</kbd></button>
+        <button data-tool="rect" class="tool" aria-pressed="false"><span data-icon="square"></span>Cắt chữ nhật <kbd>R</kbd></button>
+        <button data-tool="triangle" class="tool" aria-pressed="false"><span data-icon="triangle"></span>Cắt tam giác <kbd>T</kbd></button>
+        <button data-tool="ellipse" class="tool" aria-pressed="false"><span data-icon="circle"></span>Cắt ellipse <kbd>C</kbd></button>
+        <button data-tool="measure" class="tool" aria-pressed="false"><span data-icon="ruler"></span>Đo kích thước <kbd>M</kbd></button>
+        <button data-tool="pan" class="tool" aria-pressed="false"><span data-icon="hand"></span>Di chuyển <kbd>H</kbd></button>
+      </div>
+      <section class="tool-section" id="line-settings" hidden>
+        <label class="field">Độ rộng khe (mm)<input id="slit-width" type="number" min="0.1" max="10" step="0.1" value="0.6"></label>
+        <div id="path-actions" hidden>
+          <div class="quick-actions"><button id="remove-point">Bỏ điểm cuối</button><button id="finish-path">Cắt theo nét</button></div>
+          <button class="button primary full" id="cut-region">Xem trước hai phần…</button>
+        </div>
+      </section>
+      <section class="tool-section" id="shape-settings" hidden>
+        <h3>Thông số cắt · mm</h3>
+        <div class="dual-fields">
+          <label class="field">Tâm X<input id="cut-x" type="number" min="-5000" max="5000" step="any" value="100"></label>
+          <label class="field">Tâm Y<input id="cut-y" type="number" min="-5000" max="5000" step="any" value="100"></label>
+          <label class="field">Rộng<input id="cut-w" type="number" min="0.1" max="5000" step="any" value="40"></label>
+          <label class="field">Cao<input id="cut-h" type="number" min="0.1" max="5000" step="any" value="40"></label>
+          <label class="field">Xoay (°)<input id="cut-angle" type="number" min="-360" max="360" step="any" value="0"></label>
+          <label class="field" data-shape="rect">Bo góc<input id="cut-radius" type="number" min="0" max="2500" step="any" value="0"></label>
+          <label class="field" data-shape="triangle">Đỉnh (%)<input id="cut-apex" type="number" min="0" max="100" step="any" value="50"></label>
+          <label class="field" data-shape="ellipse">Số cạnh<input id="cut-segments" type="number" min="3" max="64" step="1" value="32"></label>
+        </div>
+        <div class="quick-actions"><button id="preview-shape">Xem trước</button><button id="apply-shape">Cắt ngay</button></div>
+      </section>
+      <section class="tool-section"><h3>Nếp gấp</h3><label class="field">Kiểu nếp<select id="fold-kind"><option value="valley">Thung lũng · lật lên</option><option value="mountain">Núi · lật xuống</option></select></label><div class="quick-actions"><button id="fold-v" title="Gap nua phai sang trai">← Gấp dọc</button><button id="fold-h" title="Gap nua duoi len tren">↑ Gấp ngang</button></div><button id="unfold-btn" class="text-button" data-icon="unfold">Mở hết giấy</button><details><summary>Nhập đường gấp (mm)</summary><div class="coordinate-grid"><label>x1<input id="ax" type="number" value="100" min="-5000" max="5000"></label><label>y1<input id="ay" type="number" value="0" min="-5000" max="5000"></label><label>x2<input id="bx" type="number" value="100" min="-5000" max="5000"></label><label>y2<input id="by" type="number" value="200" min="-5000" max="5000"></label></div><button id="numeric-fold" class="button secondary full">Chọn phía gấp trên giấy</button></details></section>
+      <section class="tool-section"><h3>Căn chỉnh &amp; đo</h3><label class="switch-label"><input type="checkbox" id="grid-toggle" checked>Lưới &amp; thước mm</label><label class="switch-label"><input type="checkbox" id="snap-toggle" checked>Bám lưới, đỉnh &amp; tâm</label><label class="switch-label"><input type="checkbox" id="angle-toggle">Khóa góc 15°</label><div class="dual-fields"><label class="field">Ô lưới<select id="grid-size"><option value="1">1 mm</option><option value="2">2 mm</option><option value="5">5 mm</option><option value="10" selected>10 mm</option><option value="20">20 mm</option></select></label><label class="field">Lề an toàn<input id="margin" type="number" min="0" max="50" value="5"></label></div><label class="switch-label"><input id="mesh-toggle" type="checkbox">Hiện phân mảnh hình học</label></section>
+      <section class="tool-section paper-config"><h3>Tờ giấy</h3><div class="dual-fields"><label class="field">Rộng (mm)<input id="paper-width" type="number" min="50" max="500" value="200"></label><label class="field">Cao (mm)<input id="paper-height" type="number" min="50" max="500" value="200"></label></div><button id="resize-paper" class="text-button">Áp dụng và tạo bài trống</button><div class="paper-colors"><label>Mặt trước<input id="front-color" type="color" value="#e49371"></label><label>Mặt sau<input id="back-color" type="color" value="#f9dfcc"></label></div></section>
+      <p class="local-note"><span class="status-dot"></span>Không tải ảnh lên server.<br>Bản này gấp phẳng 180°.</p>
+    </aside>
+    <div class="studio-content">
+      <div id="region-tools" hidden role="group" aria-label="Cắt nối đoạn">
+        <span id="region-count" aria-live="polite"></span>
+        <button id="remove-inside">Xóa phần trong</button>
+        <button id="remove-outside">Xóa phần ngoài</button>
+        <button id="split-direct">Tách thành 2 sản phẩm</button>
+      </div>
+      <div class="canvas-grid">
+        <section class="canvas-panel"><div class="panel-heading"><div><span class="number-label">01</span><h2>Bàn gấp &amp; cắt</h2></div><span class="live-label"><span class="status-dot"></span>Trực tiếp</span></div><div class="canvas-wrap" id="editor-wrap"><svg id="editor" role="img" aria-label="Ban giay thao tac; co the dung cac nut gap nhanh hoac toa do so" tabindex="0"></svg><div class="canvas-corner"><span id="paper-label">200 × 200 mm</span><span class="paper-face">2D FLAT FOLD</span></div><div class="canvas-controls"><button data-zoom="out" title="Thu nho">−</button><span id="zoom-label">100%</span><button data-zoom="in" title="Phong to">+</button><button data-zoom="fit" title="Vua khung" data-icon="fit"></button></div></div><div class="canvas-caption"><span id="tool-hint">Chọn 2 điểm cho nếp gấp, sau đó chọn phía cần lật.</span><span id="pointer-label">mm</span></div></section>
+        <section class="canvas-panel result-panel"><div class="panel-heading"><div><span class="number-label">02</span><h2>Thành phẩm</h2></div><div class="segmented"><button id="preview-flat" class="selected">Trải phẳng</button><button id="preview-folded">Đang gấp</button></div></div><div class="canvas-wrap result-wrap"><svg id="preview" role="img" aria-label="Ket qua giay sau cac thao tac"></svg><div class="result-badge">Cắt thật qua từng lớp</div><div class="canvas-controls"><button id="svg-export" title="Xuat SVG" data-icon="download"></button><span>SVG</span><button id="png-export" title="Xuat PNG">PNG</button></div></div><div class="canvas-caption"><span id="area-label">100% diện tích giấy</span><span id="pieces-label">1 mảnh</span></div></section>
+      </div>
+      <section class="step-detail"><span class="detail-icon" data-icon="fold"></span><div class="step-description"><span class="eyebrow" id="step-counter">SẴN SÀNG ĐỂ BẮT ĐẦU</span><h3 id="step-title">Một tờ giấy. Vô số khả năng.</h3><p id="step-text">Thử gấp dọc, gấp ngang rồi cắt một góc. Hoặc mở mẫu trong thư viện.</p><p id="next-step-text" class="next-step"></p></div><button class="button secondary" id="note-btn" disabled data-icon="edit">Ghi chú bước</button></section>
+      <section class="timeline-panel"><div class="timeline-heading"><div><h2>Hành trình của tờ giấy</h2><span id="timeline-total">0 bước · Mọi thao tác đều có thể quay lại</span></div><button class="text-button" id="play-mode" data-icon="play">Chế độ học</button></div><div id="timeline" class="timeline" aria-label="Cac buoc bai hoc"></div><div class="playback-row"><div class="history-controls"><button id="undo-btn" class="button secondary" data-icon="undo">Back</button><button id="redo-btn" class="button secondary" data-icon="redo">Next</button></div><div class="transport"><button id="first-btn" class="icon-button" aria-label="Ve dau" data-icon="first"></button><button id="prev-btn" class="icon-button" aria-label="Buoc truoc" data-icon="prev"></button><button id="play-btn" class="play-button" aria-label="Phat bai hoc" data-icon="play"></button><button id="next-btn" class="icon-button" aria-label="Buoc sau" data-icon="next"></button><button id="last-btn" class="icon-button" aria-label="Ve cuoi" data-icon="last"></button></div><label class="speed-label">Mỗi bước<select id="play-speed"><option value="1000">1 giây</option><option value="2500" selected>2,5 giây</option><option value="5000">5 giây</option><option value="10000">10 giây</option></select></label></div><input type="range" min="0" max="0" value="0" id="scrubber" aria-label="Tua den buoc"></section>
+      <div class="studio-footer"><span>Gấp · Cắt · Mở · Khám phá</span><span>Ctrl/Cmd + Z: Back &nbsp; · &nbsp; Shift + Z: Next &nbsp; · &nbsp; Esc: hủy</span></div>
+    </div>
+  </div>
+</main>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="library-dialog" class="large-dialog"><div class="dialog-header"><div><span class="eyebrow">A LITTLE INSPIRATION</span><h2>Thư viện bài học</h2></div><button class="icon-button" data-close="library-dialog" aria-label="Dong">×</button></div><p class="muted">Mẫu có sẵn và bài học lưu trên trình duyệt này. Xuất JSON để sao lưu.</p><h3>Bắt đầu với một mẫu</h3><div id="template-list" class="lesson-grid"></div><h3>Bài của bạn</h3><div id="saved-list" class="lesson-grid"></div></dialog>
+<dialog id="image-dialog" class="large-dialog"><div class="dialog-header"><div><span class="eyebrow">FROM IMAGE TO PAPER</span><h2>Ảnh → bài cắt silhouette</h2></div><button class="icon-button" data-close="image-dialog" aria-label="Dong">×</button></div><p class="callout">Bộ tạo hình 2D theo lưới, <strong>không phải AI dựng origami 3D</strong>. Dùng hình đen trên nền trắng, crop gọn chủ thể. Chi tiết sẽ được xấp xỉ bằng các ô vuông.</p><div class="image-actions"><button id="upload-image" class="button primary" data-icon="upload">Chọn ảnh</button><button id="camera-start" class="button secondary" data-icon="camera">Mở camera</button><button id="camera-capture" class="button secondary" hidden>Chụp ảnh</button><button id="image-example" class="text-button">Thử hình trái tim</button></div><div class="image-grid"><div class="image-box"><video id="camera-video" autoplay playsinline muted hidden></video><canvas id="source-image" width="320" height="320"></canvas><span>Ảnh nguồn</span></div><div class="image-box"><canvas id="mask-preview" width="320" height="320"></canvas><span>Silhouette sẽ cắt</span></div></div><div class="image-options"><label class="field">Ngưỡng tách nền<input id="threshold" type="range" min="20" max="235" value="150"></label><label class="field">Độ chi tiết<select id="image-resolution"><option value="12">12 × 12</option><option value="16" selected>16 × 16</option><option value="20">20 × 20</option><option value="24">24 × 24</option></select></label><label class="switch-label"><input id="image-invert" type="checkbox">Đảo sáng/tối</label><label class="switch-label"><input id="image-symmetry" type="checkbox" checked>Đối xứng trái/phải</label></div><p id="image-status" class="muted">Ảnh được xử lý trên thiết bị. Không gửi lên server.</p><p class="muted small">Các vùng kín bên trong cần dao cắt/đục lỗ và tấm lót. Chưa kiểm tra độ bền, kẹt giấy hay thứ tự cắt tối ưu cho thao tác thật.</p><div class="dialog-footer"><button id="generate-lesson" class="button primary" disabled>Tạo bài học từ silhouette</button></div></dialog>
+<dialog id="note-dialog"><div class="dialog-header"><h2>Ghi chú bước</h2><button class="icon-button" data-close="note-dialog" aria-label="Dong">×</button></div><textarea id="note-input" rows="6" maxlength="1200" placeholder="Huong dan cho lan gap sau..."></textarea><div class="dialog-footer"><button id="note-save" class="button primary">Lưu ghi chú</button></div></dialog>
+<dialog id="region-dialog" aria-labelledby="region-title">
+  <div class="dialog-header"><h2 id="region-title">Chọn phần cần cắt</h2><button class="icon-button" id="region-close" data-close="region-dialog" aria-label="Đóng">×</button></div>
+  <p class="muted" id="region-info" aria-live="polite"></p>
+  <label id="part-picker" class="field" hidden>Chọn mảnh để tách riêng<select id="part-index"></select></label>
+  <div class="region-options">
+    <button id="keep-outside"><span id="outside-preview"></span><strong>Xóa phần trong</strong></button>
+    <button id="keep-inside"><span id="inside-preview"></span><strong>Xóa phần ngoài</strong></button>
+  </div>
+  <button class="button secondary full" id="keep-all" hidden>Giữ tất cả trong cùng bài</button>
+  <button class="button primary full" id="split-products">Tách thành 2 sản phẩm</button>
+  <p class="muted" id="split-info">Lưu hai bài riêng trong thư viện trên thiết bị này. Bài gốc vẫn giữ nguyên.</p>
+  <p id="region-error" role="alert" hidden></p>
+</dialog>
+<dialog id="help-dialog"><div class="dialog-header"><h2>Cách dùng ORI Studio</h2><button class="icon-button" data-close="help-dialog" aria-label="Dong">×</button></div><div class="help-content"><h3>Gấp giấy</h3><p>Chọn Gấp nếp, click 2 điểm, rồi click phía muốn lật. Hoặc dùng Gấp dọc / Gấp ngang. Mỗi nếp lật 180° tất cả các lớp ở phía đó.</p><h3>Cắt &amp; căn chỉnh</h3><p>Cắt thẳng (L) bằng cách kéo hoặc chọn hai điểm. Với Cắt nối đoạn (P), nhấn Enter để cắt theo nét. Khi vết cắt chia giấy thành các mảnh rời, hãy chọn phần cần giữ hoặc tách thành hai bài riêng. Chọn ít nhất 3 điểm rồi chọn thao tác ngay trên bàn giấy hoặc bấm lại điểm đầu để xem trước. Bạn có thể bỏ phần trong, bỏ phần ngoài hoặc lưu hai phần thành hai bài riêng trong thư viện. Backspace bỏ điểm cuối. Độ rộng khe chỉ áp dụng khi cắt theo nét. Giữ Shift để khóa góc theo bước 15°. Giữ Alt để tạm ngừng bám lưới và đỉnh. Với R, T, C, kéo để xem trước, chỉnh thông số rồi bấm Cắt ngay để xác nhận. Bấm trên giấy để đặt tâm. Bo góc tối đa bằng nửa cạnh ngắn. Đỉnh tam giác tính từ trái sang phải (0–100%). Chọn 64 cạnh để ellipse mịn hơn. Phần bên trong hình sẽ bị loại bỏ xuyên mọi lớp. Shift khóa góc cho đường gấp. Esc hủy thao tác chưa xong. Lề an toàn chỉ là đường tham chiếu, không chặn vết cắt.</p><h3>Lưu và học</h3><p>Back/Next là undo/redo. Chọn thẻ bước hoặc kéo thanh tua. Chế độ học khóa chỉnh sửa trên giấy, không tự chạy để bạn làm theo. Nút phát chuyển từng bước theo thời gian đã chọn. Lưu bài lưu toàn bộ timeline, kể cả bước sau con trỏ.</p><h3>Giới hạn cần biết</h3><p>Đây là mô hình gấp phẳng 2D, chưa có vật lý 3D, va chạm, kiểm tra kết nối hay khả năng gấp thật. Lưu cục bộ không phải sao lưu cloud. Hãy xuất JSON định kỳ.</p></div></dialog>
+<input type="file" id="json-file" accept=".json,application/json" hidden><input type="file" id="image-file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden>
+</body></html>

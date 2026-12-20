@@ -1,0 +1,58 @@
+{
+  "mode": "in-memory module injection; storage and camera are test doubles",
+  "results": [
+    {
+      "name": "initial template renders both paper views and seven timeline states",
+      "passed": true
+    },
+    {
+      "name": "quick folds, undo and redo",
+      "passed": true
+    },
+    {
+      "name": "drag cut penetrates four layers and removes expected area",
+      "passed": true
+    },
+    {
+      "name": "editing after undo truncates redo branch",
+      "passed": true
+    },
+    {
+      "name": "save and library flow with in-memory storage adapter",
+      "passed": true
+    },
+    {
+      "name": "learning mode and timed step playback",
+      "passed": true
+    },
+    {
+      "name": "notes render as text rather than HTML",
+      "passed": true
+    },
+    {
+      "name": "image example produces a real cut lesson and silhouette",
+      "passed": true
+    },
+    {
+      "name": "JSON SVG and PNG exports produce files",
+      "passed": true
+    },
+    {
+      "name": "invalid import leaves lesson intact and valid import round trips",
+      "passed": true
+    },
+    {
+      "name": "camera capture and stream cleanup using a simulated stream",
+      "passed": true
+    },
+    {
+      "name": "390px responsive layout and mobile controls",
+      "passed": true
+    },
+    {
+      "name": "no uncaught JavaScript errors in UI scenarios",
+      "passed": true
+    }
+  ],
+  "pageErrors": []
+}

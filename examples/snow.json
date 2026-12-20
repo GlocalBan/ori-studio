@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "title": "Hoa giấy bốn cánh",
+  "paper": {
+    "width": 200,
+    "height": 200,
+    "front": "#e49371",
+    "back": "#f9dfcc"
+  },
+  "operations": [
+    {
+      "type": "fold",
+      "a": [
+        100,
+        0
+      ],
+      "b": [
+        100,
+        200
+      ],
+      "side": -1,
+      "kind": "valley",
+      "note": "Gấp cạnh phải trùng với cạnh trái. Miết nếp gấp dọc ở giữa."
+    },
+    {
+      "type": "fold",
+      "a": [
+        0,
+        100
+      ],
+      "b": [
+        100,
+        100
+      ],
+      "side": 1,
+      "kind": "valley",
+      "note": "Gấp nửa dưới lên trên. Bây giờ giấy có 4 lớp."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          0,
+          0
+        ],
+        [
+          48,
+          0
+        ],
+        [
+          0,
+          48
+        ]
+      ],
+      "note": "Cắt bỏ tam giác ở góc ngoài, hai cạnh dài 48 mm."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          100,
+          63
+        ],
+        [
+          100,
+          100
+        ],
+        [
+          63,
+          100
+        ]
+      ],
+      "note": "Cắt góc gần tâm để tạo lỗ hình thoi khi mở."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          0,
+          64
+        ],
+        [
+          25,
+          78
+        ],
+        [
+          0,
+          92
+        ]
+      ],
+      "note": "Cắt một khía tam giác trên cạnh trái, xuyên cả 4 lớp."
+    },
+    {
+      "type": "unfold",
+      "note": "Mở lần lượt các nếp gấp. Quan sát những vết cắt đối xứng."
+    }
+  ],
+  "cursor": 6
+}

@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "title": "Nếp gấp chéo đầu tiên",
+  "paper": {
+    "width": 200,
+    "height": 200,
+    "front": "#8ca9bb",
+    "back": "#e0edf5"
+  },
+  "operations": [
+    {
+      "type": "fold",
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        200,
+        200
+      ],
+      "side": 1,
+      "kind": "valley",
+      "note": "Đưa góc dưới trái lên góc trên phải theo đường chéo."
+    }
+  ],
+  "cursor": 1
+}

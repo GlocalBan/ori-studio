@@ -1,0 +1,272 @@
+
+> ori-studio@0.1.0 test
+> node --test tests/*.test.mjs
+
+TAP version 13
+# Subtest: fold preserves original material area and halves world width
+ok 1 - fold preserves original material area and halves world width
+  ---
+  duration_ms: 1.859909
+  type: 'test'
+  ...
+# Subtest: fold and cut removes both layers in unfolded space
+ok 2 - fold and cut removes both layers in unfolded space
+  ---
+  duration_ms: 0.819253
+  type: 'test'
+  ...
+# Subtest: two folds and one square cut remove four copies
+ok 3 - two folds and one square cut remove four copies
+  ---
+  duration_ms: 1.569287
+  type: 'test'
+  ...
+# Subtest: unfold restores coordinates while preserving cuts
+ok 4 - unfold restores coordinates while preserving cuts
+  ---
+  duration_ms: 0.503436
+  type: 'test'
+  ...
+# Subtest: operations do not mutate previous snapshot
+ok 5 - operations do not mutate previous snapshot
+  ---
+  duration_ms: 0.175773
+  type: 'test'
+  ...
+# Subtest: fold missing sheet is rejected
+ok 6 - fold missing sheet is rejected
+  ---
+  duration_ms: 0.32061
+  type: 'test'
+  ...
+# Subtest: cut missing sheet is rejected
+ok 7 - cut missing sheet is rejected
+  ---
+  duration_ms: 0.197982
+  type: 'test'
+  ...
+# Subtest: cut removing all paper is rejected
+ok 8 - cut removing all paper is rejected
+  ---
+  duration_ms: 0.132293
+  type: 'test'
+  ...
+# Subtest: branch after undo removes redo operations
+ok 9 - branch after undo removes redo operations
+  ---
+  duration_ms: 0.433585
+  type: 'test'
+  ...
+# Subtest: replay at undo/redo cursor produces deterministic snapshots
+ok 10 - replay at undo/redo cursor produces deterministic snapshots
+  ---
+  duration_ms: 1.137775
+  type: 'test'
+  ...
+# Subtest: invalid replay cursor is rejected
+ok 11 - invalid replay cursor is rejected
+  ---
+  duration_ms: 0.169059
+  type: 'test'
+  ...
+# Subtest: JSON round trip preserves geometry
+ok 12 - JSON round trip preserves geometry
+  ---
+  duration_ms: 0.565964
+  type: 'test'
+  ...
+# Subtest: unknown operations, invalid colors, NaN and oversized inputs rejected
+ok 13 - unknown operations, invalid colors, NaN and oversized inputs rejected
+  ---
+  duration_ms: 0.30008
+  type: 'test'
+  ...
+# Subtest: metadata and prototype pollution fields are not copied
+ok 14 - metadata and prototype pollution fields are not copied
+  ---
+  duration_ms: 0.319991
+  type: 'test'
+  ...
+# Subtest: all bundled templates replay successfully
+ok 15 - all bundled templates replay successfully
+  ---
+  duration_ms: 10.760913
+  type: 'test'
+  ...
+# Subtest: invalid import does not mutate a valid lesson object
+ok 16 - invalid import does not mutate a valid lesson object
+  ---
+  duration_ms: 0.165928
+  type: 'test'
+  ...
+# Subtest: rectangle area is independent of drawing direction
+ok 17 - rectangle area is independent of drawing direction
+  ---
+  duration_ms: 2.25104
+  type: 'test'
+  ...
+# Subtest: line clipping conserves area
+ok 18 - line clipping conserves area
+  ---
+  duration_ms: 0.334956
+  type: 'test'
+  ...
+# Subtest: reflection has fixed crease points
+ok 19 - reflection has fixed crease points
+  ---
+  duration_ms: 0.183197
+  type: 'test'
+  ...
+# Subtest: reflect twice is identity
+ok 20 - reflect twice is identity
+  ---
+  duration_ms: 0.115253
+  type: 'test'
+  ...
+# Subtest: affine inverse composes to identity
+ok 21 - affine inverse composes to identity
+  ---
+  duration_ms: 0.219241
+  type: 'test'
+  ...
+# Subtest: zero-length crease rejected
+ok 22 - zero-length crease rejected
+  ---
+  duration_ms: 0.209483
+  type: 'test'
+  ...
+# Subtest: subtract an interior square creates a hole with correct area
+ok 23 - subtract an interior square creates a hole with correct area
+  ---
+  duration_ms: 0.400453
+  type: 'test'
+  ...
+# Subtest: cutter outside sheet does not fragment it
+ok 24 - cutter outside sheet does not fragment it
+  ---
+  duration_ms: 0.348609
+  type: 'test'
+  ...
+# Subtest: cut touching edge only leaves area unchanged
+ok 25 - cut touching edge only leaves area unchanged
+  ---
+  duration_ms: 0.481787
+  type: 'test'
+  ...
+# Subtest: full-cover cut removes subject
+ok 26 - full-cover cut removes subject
+  ---
+  duration_ms: 0.89046
+  type: 'test'
+  ...
+# Subtest: concave polygon is not accepted as a convex cutter
+ok 27 - concave polygon is not accepted as a convex cutter
+  ---
+  duration_ms: 0.24013
+  type: 'test'
+  ...
+# Subtest: ellipse cutter has 32 vertices and approximates expected area
+ok 28 - ellipse cutter has 32 vertices and approximates expected area
+  ---
+  duration_ms: 1.911357
+  type: 'test'
+  ...
+# Subtest: deterministic random cuts conserve retained plus intersection area
+ok 29 - deterministic random cuts conserve retained plus intersection area
+  ---
+  duration_ms: 15.992896
+  type: 'test'
+  ...
+# Subtest: self-intersecting star and repeated-loop polygons are rejected
+ok 30 - self-intersecting star and repeated-loop polygons are rejected
+  ---
+  duration_ms: 0.263588
+  type: 'test'
+  ...
+# Subtest: alpha is composited over white
+ok 31 - alpha is composited over white
+  ---
+  duration_ms: 1.42951
+  type: 'test'
+  ...
+# Subtest: inverted threshold handles a bright subject
+ok 32 - inverted threshold handles a bright subject
+  ---
+  duration_ms: 0.226072
+  type: 'test'
+  ...
+# Subtest: empty and all-foreground image masks are rejected
+ok 33 - empty and all-foreground image masks are rejected
+  ---
+  duration_ms: 0.338641
+  type: 'test'
+  ...
+# Subtest: normalization creates symmetric output when requested
+ok 34 - normalization creates symmetric output when requested
+  ---
+  duration_ms: 0.439042
+  type: 'test'
+  ...
+# Subtest: component counter distinguishes isolated regions
+ok 35 - component counter distinguishes isolated regions
+  ---
+  duration_ms: 0.297083
+  type: 'test'
+  ...
+# Subtest: silhouette plan reproduces every target cell, symmetric=true
+ok 36 - silhouette plan reproduces every target cell, symmetric=true
+  ---
+  duration_ms: 15.302234
+  type: 'test'
+  ...
+# Subtest: silhouette plan reproduces every target cell, symmetric=false
+ok 37 - silhouette plan reproduces every target cell, symmetric=false
+  ---
+  duration_ms: 15.030496
+  type: 'test'
+  ...
+# Subtest: planner rejects unsupported resolution and empty shape
+ok 38 - planner rejects unsupported resolution and empty shape
+  ---
+  duration_ms: 0.36579
+  type: 'test'
+  ...
+# Subtest: static server serves app and correct MIME type
+ok 39 - static server serves app and correct MIME type
+  ---
+  duration_ms: 101.326192
+  type: 'test'
+  ...
+# Subtest: server applies security headers and camera-only permission policy
+ok 40 - server applies security headers and camera-only permission policy
+  ---
+  duration_ms: 5.293496
+  type: 'test'
+  ...
+# Subtest: private project and system paths are not exposed
+ok 41 - private project and system paths are not exposed
+  ---
+  duration_ms: 7.402271
+  type: 'test'
+  ...
+# Subtest: server refuses mutation methods
+ok 42 - server refuses mutation methods
+  ---
+  duration_ms: 7.610037
+  type: 'test'
+  ...
+# Subtest: all service-worker app-shell assets are available
+ok 43 - all service-worker app-shell assets are available
+  ---
+  duration_ms: 18.82982
+  type: 'test'
+  ...
+1..43
+# tests 43
+# suites 0
+# pass 43
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 329.599311

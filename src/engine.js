@@ -1,0 +1,184 @@
+import {cross,regionCutters,IDENTITY,EPS,area,applyMatrix,multiply,inverse,reflection,clipHalfPlane,subtractConvex,rect,bounds,isConvex,distance} from './geometry.js';
+export const LIMITS = Object.freeze({operations:200,pieces:3500,vertices:64,coordinate:5000,snapshotVertices:160000});
+export const DEFAULT_PAPER = Object.freeze({width:200,height:200,front:'#e49371',back:'#f9dfcc'});
+export function initialState(paper=DEFAULT_PAPER) {
+  return {paper:{...paper}, pieces:[{polygon:rect(0,0,paper.width,paper.height),matrix:[...IDENTITY]}]};
+}
+export const worldPolygon = piece => piece.polygon.map(p=>applyMatrix(piece.matrix,p));
+export const materialArea = state => state.pieces.reduce((a,p)=>a+area(p.polygon),0);
+export const worldBounds = state => bounds(state.pieces.map(worldPolygon));
+function originalPiece(poly,matrix) {
+  const inv=inverse(matrix);
+  return {polygon:poly.map(p=>applyMatrix(inv,p)),matrix:[...matrix]};
+}
+export const SLIT_WIDTH = 0.6;
+function validPath(points) {
+  return Array.isArray(points) && points.length>=2 && points.length<=LIMITS.vertices &&
+    points.every((p,i)=>point(p) && (!i || distance(points[i-1],p)>=0.1));
+}
+function slitStrips(points,width=SLIT_WIDTH) {
+  if(!validPath(points)) throw new Error('Đường cắt cần từ 2 đến 64 điểm, mỗi đoạn dài ít nhất 0,1 mm.');
+  return points.slice(1).map((b,i)=>{
+    const a=points[i], scale=width/(2*distance(a,b));
+    const dx=(b[0]-a[0])*scale, dy=(b[1]-a[1])*scale;
+    // Square caps keep the kerf continuous at turns.
+    return [[a[0]-dx+dy,a[1]-dy-dx],[b[0]+dx+dy,b[1]+dy-dx],
+            [b[0]+dx-dy,b[1]+dy+dx],[a[0]-dx-dy,a[1]-dy+dx]];
+  });
+}
+// regionCutters returns disjoint counterclockwise convex parts. Intersect
+// each with the original layer, preserving layer order and its fold matrix.
+function keepInterior(state,cutters) {
+  const pieces=[];
+  for(const piece of state.pieces) {
+    const world=worldPolygon(piece);
+    for(const cutter of cutters) {
+      let poly=world;
+      for(let i=0;i<cutter.length&&poly.length;i++) {
+        poly=clipHalfPlane(poly,cutter[i],cutter[(i+1)%cutter.length]);
+      }
+      if(poly.length) pieces.push(originalPiece(poly,piece.matrix));
+      if(pieces.length>LIMITS.pieces) throw new Error('Quá nhiều mảnh giấy. Hãy giảm số đỉnh.');
+    }
+  }
+  if(!pieces.length) throw new Error('Không có giấy bên trong vùng chọn.');
+  const result={paper:state.paper,pieces};
+  if(Math.abs(materialArea(state)-materialArea(result))<EPS) throw new Error('Không có giấy bên ngoài vùng chọn.');
+  return result;
+}
+// In flat paper coordinates convex pieces only meet along their boundaries.
+// A shared edge (including a partial edge) connects them; a single point does not.
+function shareEdge(a,b) {
+  for(let i=0;i<a.length;i++) {
+    const p=a[i],q=a[(i+1)%a.length],len=distance(p,q);
+    if(len<=EPS) continue;
+    const k=Math.abs(p[0]-q[0])>Math.abs(p[1]-q[1])?0:1;
+    for(let j=0;j<b.length;j++) {
+      const r=b[j],s=b[(j+1)%b.length];
+      if(Math.abs(cross(p,q,r))>EPS*len||Math.abs(cross(p,q,s))>EPS*len) continue;
+      const lo=Math.max(Math.min(p[k],q[k]),Math.min(r[k],s[k]));
+      const hi=Math.min(Math.max(p[k],q[k]),Math.max(r[k],s[k]));
+      if(hi-lo>EPS) return true;
+    }
+  }
+  return false;
+}
+export function connectedParts(pieces) {
+  const parent=pieces.map((_,i)=>i);
+  function root(i) {
+    while(parent[i]!==i) {parent[i]=parent[parent[i]];i=parent[i];}
+    return i;
+  }
+  const sorted=pieces.map(({polygon},i)=>({...bounds([polygon]),i,polygon})).sort((a,b)=>a.x-b.x);
+  for(let i=0;i<sorted.length;i++) {
+    const a=sorted[i];
+    for(let j=i+1;j<sorted.length;j++) {
+      const b=sorted[j];
+      if(b.x>a.x+a.width+EPS) break;
+      if(b.y>a.y+a.height+EPS||a.y>b.y+b.height+EPS) continue;
+      const u=root(a.i),v=root(b.i);
+      if(u!==v&&shareEdge(a.polygon,b.polygon)) parent[v]=u;
+    }
+  }
+  const groups=new Map();
+  pieces.forEach((piece,i)=>{
+    const id=root(i);
+    if(!groups.has(id)) groups.set(id,[]);
+    groups.get(id).push(piece);
+  });
+  return [...groups.values()];
+}
+/** No input mutation. This is a flat-fold model, not a rigid 3D physics solver. */
+export function applyOperation(state, op) {
+  let pieces;
+  if (op.type==='fold') {
+    const stationary=[], moving=[], r=reflection(op.a,op.b);
+    for (const piece of state.pieces) {
+      const world=worldPolygon(piece);
+      const keep=clipHalfPlane(world,op.a,op.b,-op.side);
+      const move=clipHalfPlane(world,op.a,op.b,op.side);
+      if (keep.length) stationary.push(originalPiece(keep,piece.matrix));
+      if (move.length) {
+        const p=originalPiece(move,piece.matrix);
+        p.matrix=multiply(r,p.matrix); moving.push(p);
+      }
+    }
+    if (!moving.length || !stationary.length) throw new Error('Đường gấp phải chia phần giấy còn lại thành hai phía.');
+    pieces=op.kind==='mountain' ? [...moving.reverse(),...stationary] : [...stationary,...moving.reverse()];
+  } else if (['cut','slit','region'].includes(op.type)) {
+    if (op.type==='cut'&&!isConvex(op.polygon)) throw new Error('Vùng cắt phải là đa giác lồi, không tự giao.');
+    const cutters=op.type==='slit'?slitStrips(op.points,op.width):op.type==='region'?regionCutters(op.polygon):[op.polygon];
+    if(op.type==='region'&&op.keep==='inside') return keepInterior(state,cutters);
+    pieces=state.pieces;
+    for(const cutter of cutters) {
+      const remaining=[];
+      for (const piece of pieces) {
+        for (const poly of subtractConvex(worldPolygon(piece),cutter)) {
+          remaining.push(originalPiece(poly,piece.matrix));
+        }
+        if (remaining.length>LIMITS.pieces) throw new Error('Quá nhiều mảnh giấy. Hãy giảm số vết cắt.');
+      }
+      pieces=remaining;
+    }
+    if (Math.abs(materialArea(state)-pieces.reduce((s,p)=>s+area(p.polygon),0))<EPS) throw new Error('Vùng cắt không chạm vào giấy.');
+    if (!pieces.length) throw new Error('Vết cắt này sẽ loại bỏ toàn bộ tờ giấy.');
+    if(op.part) {
+      const parts=connectedParts(pieces);
+      const chosen=parts[op.part.index];
+      if(!chosen||parts.length<2) throw new Error('Không tìm thấy mảnh giấy đã chọn.');
+      const selected=new Set(chosen);
+      pieces=op.part.rest?pieces.filter(piece=>!selected.has(piece)):chosen;
+    }
+  } else if (op.type==='unfold') {
+    pieces=state.pieces.map(p=>({polygon:p.polygon.map(v=>[...v]),matrix:[...IDENTITY]}));
+  } else {
+    throw new Error('Loai thao tac khong duoc ho tro.');
+  }
+  if (pieces.length>LIMITS.pieces) throw new Error('Vuot gioi han do phuc tap hinh hoc.');
+  return {paper:state.paper,pieces};
+}
+export function replay(paper, operations, cursor=operations.length) {
+  if (!Number.isInteger(cursor)||cursor<0||cursor>operations.length) throw new Error('Vi tri timeline khong hop le.');
+  return operations.slice(0,cursor).reduce(applyOperation,initialState(paper));
+}
+export function appendOperation(history,op) {
+  if (history.cursor>=LIMITS.operations) throw new Error('Moi bai ho tro toi da 200 buoc.');
+  const operations=[...history.operations.slice(0,history.cursor),structuredClone(op)];
+  return {...history,operations,cursor:operations.length};
+}
+function fail(message) { throw new Error(message); }
+function finite(value,min,max) {return typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max;}
+function point(p) {return Array.isArray(p)&&p.length===2&&p.every(v=>finite(v,-LIMITS.coordinate,LIMITS.coordinate));}
+/** Construct an allowlisted object. Do not trust JSON, stored state, or metadata. */
+export function validateLesson(raw) {
+  if (!raw||typeof raw!=='object'||raw.schemaVersion!==1) fail('Dinh dang bai hoc khong hop le (can schemaVersion 1).');
+  if (typeof raw.title!=='string'||!raw.title.trim()||raw.title.length>120) fail('Ten bai hoc phai dai 1-120 ky tu.');
+  const p=raw.paper;
+  if (!p||!finite(p.width,50,500)||!finite(p.height,50,500)||![p.front,p.back].every(c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c))) fail('Kich thuoc hoac mau giay khong hop le.');
+  if (!Array.isArray(raw.operations)||raw.operations.length>LIMITS.operations) fail('Timeline khong hop le hoac qua 200 buoc.');
+  const operations=raw.operations.map(op=>{
+    if (!op||typeof op!=='object') fail('Buoc khong hop le.');
+    const note=typeof op.note==='string'?op.note.slice(0,1200):'';
+    if (op.type==='fold'&&point(op.a)&&point(op.b)&&distance(op.a,op.b)>0.01&&[1,-1].includes(op.side)&&['valley','mountain'].includes(op.kind)) return {type:'fold',a:[...op.a],b:[...op.b],side:op.side,kind:op.kind,note};
+    if (op.type==='region'&&Array.isArray(op.polygon)&&op.polygon.length>=3&&op.polygon.length<=LIMITS.vertices&&op.polygon.every(point)) {
+      regionCutters(op.polygon);
+      const keep=op.keep===undefined?'outside':op.keep;
+      if(!['inside','outside'].includes(keep)) fail('Phần giấy cần giữ không hợp lệ.');
+      return {type:'region',polygon:op.polygon.map(p=>[...p]),keep,note};
+    }
+    const selection={};
+    if(op.part!==undefined) {
+      const {index,rest}=op.part??{};
+      if(!Number.isInteger(index)||index<0||index>=LIMITS.pieces||typeof rest!=='boolean'||!['slit','cut'].includes(op.type)) fail('Mảnh giấy không hợp lệ.');
+      selection.part={index,rest};
+    }
+    if (op.type==='slit'&&validPath(op.points)&&finite(op.width??SLIT_WIDTH,.1,10))
+      return {...selection,type:'slit',points:op.points.map(p=>[...p]),width:op.width??SLIT_WIDTH,note};
+    if (op.type==='cut'&&Array.isArray(op.polygon)&&op.polygon.length>=3&&op.polygon.length<=LIMITS.vertices&&op.polygon.every(point)&&isConvex(op.polygon)) return {...selection,type:'cut',polygon:op.polygon.map(p=>[...p]),note};
+    if (op.type==='unfold') return {type:'unfold',note};
+    fail('Toa do, duong gap hoac vung cat khong hop le.');
+  });
+  const cursor=Number.isInteger(raw.cursor)?raw.cursor:operations.length;
+  if (cursor<0||cursor>operations.length) fail('Con tro timeline nam ngoai bai hoc.');
+  return {schemaVersion:1,title:raw.title.trim(),paper:{width:p.width,height:p.height,front:p.front,back:p.back},operations,cursor};
+}

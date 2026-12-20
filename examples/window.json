@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "title": "Khung cửa đối xứng",
+  "paper": {
+    "width": 200,
+    "height": 200,
+    "front": "#8daf9b",
+    "back": "#dfede3"
+  },
+  "operations": [
+    {
+      "type": "fold",
+      "a": [
+        100,
+        0
+      ],
+      "b": [
+        100,
+        200
+      ],
+      "side": -1,
+      "kind": "valley",
+      "note": "Gấp cạnh phải trùng với cạnh trái. Miết nếp gấp dọc ở giữa."
+    },
+    {
+      "type": "fold",
+      "a": [
+        0,
+        100
+      ],
+      "b": [
+        100,
+        100
+      ],
+      "side": 1,
+      "kind": "valley",
+      "note": "Gấp nửa dưới lên trên. Bây giờ giấy có 4 lớp."
+    },
+    {
+      "type": "cut",
+      "polygon": [
+        [
+          25,
+          25
+        ],
+        [
+          75,
+          25
+        ],
+        [
+          75,
+          75
+        ],
+        [
+          25,
+          75
+        ]
+      ],
+      "note": "Cắt ô vuông 50 x 50 mm bên trong. Cần dao cắt và tấm lót; không thể chỉ bắt đầu bằng kéo từ cạnh ngoài."
+    },
+    {
+      "type": "unfold",
+      "note": "Mở lần lượt các nếp gấp. Quan sát những vết cắt đối xứng."
+    }
+  ],
+  "cursor": 4
+}
