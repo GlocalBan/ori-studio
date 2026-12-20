@@ -26,7 +26,7 @@ export function projection(piece,[u,v,o]) {
   return [dot(a,u),dot(a,v),dot(b,u),dot(b,v),dot(sub(t,o),u),dot(sub(t,o),v)];
 }
 export function projected(state,plane) {
-  if(!plane)return state;
+  if(!plane&&!state.pieces.some(p=>p.pose))return state;
   const basis=facePlane(state,plane);
   return {paper:state.paper,pieces:state.pieces.map(p=>({...p,matrix:projection(p,basis)}))
     .filter(({matrix:m})=>Math.abs(m[0]*m[3]-m[1]*m[2])>EPS)};
@@ -48,6 +48,10 @@ export function hinge(state,op) {
   const origin=locate(plane,op.a),axis=unit(sub(locate(plane,op.b),origin));
   const n=unit(normal(plane[0],plane[1]));
   const groups=new Map(),order=[],targets=op.targets&&new Set(op.targets);
+  if(targets){
+    const all=new Set(state.pieces.map(faceId));
+    if(op.targets.some(id=>!all.has(id)))throw new Error('Lớp của nếp gấp không còn tồn tại.');
+  }
   function push(p,side,name) {
     const id=faceId(p);
     const key=id+':'+name;

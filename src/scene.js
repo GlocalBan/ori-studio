@@ -1,6 +1,6 @@
 import * as T from './vendor-render.js';
-import {pose,point3,normal,faceId,sub,turn,signedAngle,hinge} from './space.js';
-import {faceGroups,unionRegions,triangles} from './profiles.js';
+import {pose,point3,normal,turn,signedAngle,hinge} from './space.js';
+import {faceGroups,faceContours,triangles} from './profiles.js';
 import {cloth} from './cloth.js';
 
 const V=(x,y,z)=>new T.Vector3(x,-y,z);
@@ -31,15 +31,15 @@ function matrix(frame,offset) {
   return new T.Matrix4().makeBasis(a,b,n).setPosition(xyz(o).add(offset));
 }
 function makeMesh(group,paper,settings,map) {
-  const paths=unionRegions(group.parts.map(p=>[[p.polygon.map(q=>q.map(x=>+x.toFixed(7)))]]));
+  const paths=faceContours(group.parts);
   const vertices=[],uv=[],walls=[],lines=[],half=settings.thickness/2;
   const put=(arr,p,h)=>arr.push(p[0],-p[1],h);
   for(const poly of paths) {
     for(const tri of triangles(poly))for(const p of tri.reverse()){
       put(vertices,p,0);uv.push(p[0]/48,p[1]/48);
     }
-    for(const ring of poly)for(let i=1;i<ring.length;i++){
-      const a=ring[i-1],b=ring[i];
+    for(const ring of poly)for(let i=0;i<ring.length;i++){
+      const a=ring[(i+ring.length-1)%ring.length],b=ring[i];
       put(lines,a,half);put(lines,b,half);
       for(const [pt,h] of [[a,half],[b,half],[a,-half],[a,-half],[b,half],[b,-half]])put(walls,pt,h);
     }
@@ -98,21 +98,21 @@ function softSurface(groups,settings,paper,table,detail) {
 }
 
 export function createScene(host,events) {
-  const renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance',preserveDrawingBuffer:true});
+  const renderer=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'high-performance'});
   const canvas=renderer.domElement;
   canvas.setAttribute('aria-label','Mô hình giấy 3D');canvas.tabIndex=0;
   host.prepend(canvas);
-  const scene=new T.Scene(),model=new T.Group(),marks=new T.Group(),map=fibre();
+  const scene=new T.Scene(),model=new T.Group(),marks=new T.Group(),clashes=new T.Group(),map=fibre();
   const key=new T.DirectionalLight(0xfff3df,2.1),fill=new T.HemisphereLight(0xfffcf4,0xb5c8e2,1.75);
   key.castShadow=true;key.shadow.mapSize.set(1536,1536);key.shadow.bias=-.0002;key.shadow.normalBias=.22;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
   const floor=new T.Mesh(new T.PlaneGeometry(10000,10000),new T.ShadowMaterial({opacity:.21}));
   floor.receiveShadow=true;
   const axes=new T.AxesHelper(24);
-  scene.add(model,marks,key,key.target,fill,floor,axes);
+  scene.add(model,marks,clashes,key,key.target,fill,floor,axes);
   const perspective=new T.PerspectiveCamera(37,1,.1,50000);
   const ortho=new T.OrthographicCamera(-1,1,1,-1,.1,50000);
-  let camera=perspective,controls,entries=[],state,settings,hidden=new Set(),selected='',warning=[],gap=0,quality='auto';
+  let camera=perspective,controls,entries=[],state,settings,hidden=new Set(),selected='',warning=[],affected=[],gap=0,quality='auto';
   let size=200,center=new T.Vector3(),animation=0,active=false,soft=null,accum=0,raf=0,previous=0;
   let samples=[],idle,interacting=false,auto=1,displayed=0,selectedMode='face',drag=null,down,angleTool=false;
   const ray=new T.Raycaster(),target=new T.Vector2(),pickPlane=new T.Plane();
@@ -131,10 +131,16 @@ export function createScene(host,events) {
     key.castShadow=shadows;floor.visible=shadows&&host.dataset.bg!=='clear';
     const ratio=Math.min(dpr,4096/Math.max(w,h));
     if(Math.abs(renderer.getPixelRatio()-ratio)>.01)renderer.setPixelRatio(ratio);
-    renderer.setSize(w,h,false);schedule();
+    if(canvas.width!==Math.floor(w*renderer.getPixelRatio())||canvas.height!==Math.floor(h*renderer.getPixelRatio()))
+      renderer.setSize(w,h,false);
+    schedule();
   }
   const observer=new ResizeObserver(resize);observer.observe(host);
-  function interact() {
+  let targetInterval=1000/120;
+  function interact(action) {
+    const budget=1000/(action==='edit'?60:120);
+    if(!interacting||budget!==targetInterval){samples=[];previous=0;}
+    targetInterval=budget;
     clearTimeout(idle);
     if(!interacting){interacting=true;resize();}
     idle=setTimeout(()=>{interacting=false;resize();},220);
@@ -154,17 +160,18 @@ export function createScene(host,events) {
     const direction=V(...vectors[name]).normalize();
     camera.up.set(0,1,0);
     if(Math.abs(direction.y)>.999)camera.up.set(0,0,1);
-    camera.position.copy(center).addScaledVector(direction,size*2.28/Math.min(1,host.clientWidth/(host.clientHeight||1)));
+    camera.position.copy(center).addScaledVector(direction,size*2.55/Math.min(1,host.clientWidth/(host.clientHeight||1)));
     camera.lookAt(center);camera.updateProjectionMatrix();controls.update();schedule();
   }
   function layout() {
     const dir=entries.length?xyz(normal(...entries[0].frame)):new T.Vector3(0,0,1);
+    if(dir.z<0)dir.negate();
     for(const [i,entry] of entries.entries()) {
       const {body,frame}=entry;
       const offset=dir.clone().multiplyScalar((i-(entries.length-1)/2)*(settings.thickness+.04+gap));
       body.matrix.copy(matrix(frame,offset));body.matrixWorldNeedsUpdate=true;
       body.visible=!hidden.has(body.name);
-      const tint=warning.includes(body.name)?0x9f0c00:selected===body.name?0x12574e:0;
+      const tint=warning.includes(body.name)?0x851210:affected.includes(body.name)?0x663500:selected===body.name?0x12574e:0;
       for(const mesh of body.children.slice(0,2))mesh.material.emissive.setHex(tint);
     }
     schedule();
@@ -189,7 +196,7 @@ export function createScene(host,events) {
     model.visible=true;accum=0;
   }
   function set(snapshot,options,reset=true) {
-    animation++;stopSoft();dispose(marks);dispose(model);
+    animation++;stopSoft();dispose(marks);dispose(clashes);dispose(model);
     state=snapshot;settings=options;warning=[];
     entries=faceGroups(snapshot.pieces).map(g=>makeMesh(g,state.paper,settings,map));
     for(const e of entries)model.add(e.body);
@@ -200,7 +207,7 @@ export function createScene(host,events) {
     set({paper:before.paper,pieces:assembly.panels},settings,reset);
     return degrees=>{
       for(const e of entries)if(e.piece.moving)e.frame=turn(pose(e.piece),assembly.origin,assembly.axis,degrees*assembly.side*Math.PI/180);
-      layout();interact();
+      layout();interact('edit');
     };
   }
   function animate(before,op,after,reverse) {
@@ -215,7 +222,7 @@ export function createScene(host,events) {
   }
   function draw(now) {
     raf=0;if(!active)return;
-    const dt=now-previous;previous=now;
+    const dt=previous?now-previous:0;previous=now;
     if(soft) {
       accum+=Math.min(dt,40);
       while(accum>=1000/120){soft.sim.step();accum-=1000/120;}
@@ -227,14 +234,14 @@ export function createScene(host,events) {
     renderer.render(scene,camera);
     if(dt>0&&dt<200)samples.push(dt);
     if(samples.length>100)samples.shift();
-    if(now-displayed>350){
+    if(samples.length&&now-displayed>350){
       const avg=samples.reduce((s,t)=>s+t,0)/samples.length;
       if(quality==='auto'&&interacting&&samples.length>15){
-        const next=Math.max(.65,Math.min(1.4,auto+(avg>12?-.12:avg<8?.1:0)));
+        const next=Math.max(.65,Math.min(1.4,auto+(avg>targetInterval*1.1?-.12:avg<targetInterval*.9?.1:0)));
         if(next!==auto){auto=next;resize();}
       }
       const mem=performance.memory?.usedJSHeapSize;
-      events.stats({fps:Math.round(1000/avg)||0,p95:Math.round([...samples].sort((a,b)=>a-b)[Math.floor(samples.length*.95)]||0),
+      events.stats({frames:renderer.info.render.frame,fps:Math.round(1000/avg)||0,p95:Math.round([...samples].sort((a,b)=>a-b)[Math.floor(samples.length*.95)]||0),
         triangles:renderer.info.render.triangles,faces:entries.length,mb:mem?Math.round(mem/1048576):0});
       displayed=now;
     }
@@ -265,7 +272,7 @@ export function createScene(host,events) {
     }
   },true);
   canvas.addEventListener('pointermove',e=>{
-    if(e.buttons)interact();
+    if(e.buttons)interact(drag?'edit':'rotate');
     if(!drag)return;
     if(soft) {
       hit(e);const point=ray.ray.intersectPlane(pickPlane,new T.Vector3());
@@ -286,8 +293,8 @@ export function createScene(host,events) {
     if(selectedMode!=='face') {
       let best=Infinity,pts=[];
       const world=p=>new T.Vector3(p[0],-p[1],0).applyMatrix4(entry.body.matrix);
-      for(const poly of entry.paths)for(const ring of poly)for(let i=1;i<ring.length;i++){
-        const a=world(ring[i-1]),b=world(ring[i]),line=new T.Line3(a,b);
+      for(const poly of entry.paths)for(const ring of poly)for(let i=0;i<ring.length;i++){
+        const a=world(ring[(i+ring.length-1)%ring.length]),b=world(ring[i]),line=new T.Line3(a,b);
         const vertex=selectedMode==='vertex';
         const d=(vertex?a:line.closestPointToPoint(h.point,true,new T.Vector3())).distanceTo(h.point);
         if(d<best){best=d;pts=vertex?[a]:[a,b];}
@@ -306,9 +313,18 @@ export function createScene(host,events) {
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();events.lost();});
   return {
     set,view,animate,folding,
+    contacts(tris){
+      dispose(clashes);
+      if(tris.length) {
+        const geometry=new T.BufferGeometry().setFromPoints(tris.flat().map(xyz));
+        const material=new T.MeshBasicMaterial({color:0xff3117,transparent:true,opacity:.35,depthTest:false,side:T.DoubleSide});
+        clashes.add(new T.Mesh(geometry,material));
+      }
+      schedule();
+    },
     show(on){active=on;if(on){resize();schedule();}else{animation++;stopSoft();}},
     options(o) {
-      hidden=new Set(o.hidden);selected=o.selected;warning=o.warning;gap=o.gap;
+      hidden=new Set(o.hidden);selected=o.selected;warning=o.warning;affected=o.affected;gap=o.gap;
       quality=o.quality;axes.visible=o.axes;selectedMode=o.pick;angleTool=o.angleTool;
       host.dataset.bg=o.bg;
       const next=o.ortho?ortho:perspective;

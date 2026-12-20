@@ -30,6 +30,7 @@ with sync_playwright() as p:
         page.click('#play-btn')
         page.click('#learning-exit')
         page.click('#new-btn')
+        page.wait_for_selector('.timeline-step:only-child')
         page.fill('#lesson-title', 'Native smoke lesson')
         page.click('#fold-v')
         page.click('#fold-h')
@@ -54,6 +55,7 @@ with sync_playwright() as p:
         page.click('[data-close="library-dialog"]')
         # A straight cut through both edges should offer two independently saved lessons.
         page.click('#new-btn')
+        page.wait_for_selector('.timeline-step:only-child')
         page.click('[data-tool="line"]')
         def point(x, y):
             return page.locator('#editor').evaluate(

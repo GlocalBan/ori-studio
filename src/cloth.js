@@ -10,7 +10,10 @@ export function cloth(points,triangles,settings,table) {
   const x=Float64Array.from(points.flat()),old=x.slice(),weights=new Float64Array(points.length);
   weights.fill(80/settings.density);
   const links=[],edges=new Map(),pins=new Map();
-  const length=(i,j)=>Math.hypot(x[i]-x[j],x[i+1]-x[j+1],x[i+2]-x[j+2]);
+  const length=(i,j)=>{
+    const a=x[i]-x[j],b=x[i+1]-x[j+1],c=x[i+2]-x[j+2];
+    return Math.sqrt(a*a+b*b+c*c);
+  };
   const span=(a,b,compliance)=>links.push({i:a*3,j:b*3,rest:length(a*3,b*3),alpha:compliance*120*120});
   for(const tri of triangles) for(let i=0;i<3;i++) {
     const a=tri[i],b=tri[(i+1)%3],c=tri[(i+2)%3],key=Math.min(a,b)*points.length+Math.max(a,b);

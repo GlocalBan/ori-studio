@@ -26,8 +26,25 @@ const flowerSteps=[
 ];
 export const flower={id:'lotus',title:'Hoa giấy tám cánh',description:'Gấp tư và tỉa từng lớp cánh đối xứng.',schemaVersion:1,
   paper:{...DEFAULT_PAPER,front:'#e66546',back:'#fa9671'},operations:flowerSteps,cursor:flowerSteps.length};
+// Every successive crease lies on the last moving panel. The cut precedes
+// the folds and therefore stays in the same material coordinates throughout.
+const apertures=Array.from({length:6},(_,i)=>{
+  const x=i*40+20;
+  return [[[[x,16],[x+13,48],[x,73],[x-13,48]]],[[[x,81],[x+13,106],[x,138],[x-13,106]]]];
+}).flat();
+export const lantern={
+  id:'lantern',title:'Nếp đèn lồng 3D',schemaVersion:2,
+  description:'Sáu mặt giấy đục lỗ, năm nếp gấp đổi hướng.',
+  paper:{width:240,height:154,front:'#248879',back:'#bce1be'},
+  operations:[{type:'profile',regions:apertures,keep:'outside',note:'Khoét hai hình thoi trên mỗi mặt.'},
+    ...[48,-96,96,-96,96].map((angle,i)=>({
+      type:'fold',a:[40*(i+1),0],b:[40*(i+1),154],angle,side:-1,
+      kind:angle<0?'mountain':'valley',plane:'p'+'1'.repeat(i),
+      note:'Lật phần giấy bên phải theo nếp thứ '+(i+1)+'.'
+    }))],cursor:6
+};
 export const templates=[
-  flower,
+  flower,lantern,
   {id:'snow',title:'Hoa giấy bốn cánh',description:'2 nếp gấp, 3 vết cắt, 1 lần mở giấy.',schemaVersion:1,paper:{...DEFAULT_PAPER},operations:[foldV,foldH,{type:'cut',polygon:[[0,0],[48,0],[0,48]],note:'Cắt bỏ tam giác ở góc ngoài, hai cạnh dài 48 mm.'},{type:'cut',polygon:[[100,63],[100,100],[63,100]],note:'Cắt góc gần tâm để tạo lỗ hình thoi khi mở.'},{type:'cut',polygon:[[0,64],[25,78],[0,92]],note:'Cắt một khía tam giác trên cạnh trái, xuyên cả 4 lớp.'},unfold],cursor:6},
   {id:'window',title:'Khung cửa đối xứng',description:'Làm quen với cắt xuyên nhiều lớp giấy.',schemaVersion:1,paper:{...DEFAULT_PAPER,front:'#8daf9b',back:'#dfede3'},operations:[foldV,foldH,{type:'cut',polygon:rect(25,25,75,75),note:'Cắt ô vuông 50 x 50 mm bên trong. Cần dao cắt và tấm lót; không thể chỉ bắt đầu bằng kéo từ cạnh ngoài.'},unfold],cursor:4},
   {id:'petal',title:'Họa tiết tròn',description:'Cắt ellipse đối xứng và mở giấy.',schemaVersion:1,paper:{...DEFAULT_PAPER,front:'#a9a0c0',back:'#e9e5f4'},operations:[foldV,foldH,{type:'cut',polygon:ellipse(50,-22,116,44),note:'Cắt vòng cung ellipse qua cạnh trên.'},{type:'cut',polygon:[[0,70],[28,100],[0,100]],note:'Cắt góc ngoài hình tam giác.'},unfold],cursor:5},

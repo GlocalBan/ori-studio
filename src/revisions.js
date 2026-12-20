@@ -8,7 +8,7 @@ const $=id=>document.getElementById(id);
 const kinds={fold:'Gấp nếp',unfold:'Mở giấy',region:'Vùng kín',slit:'Đường cắt',cut:'Khoét hình',profile:'Đường bao'};
 export function revisionEditor(api) {
   const dialog=$('history-dialog'),list=$('rev-list'),fields=$('rev-fields'),message=$('rev-message');
-  let draft,selected,baseline,version,drag,stamp,request=0,compared,localOps=[],latest;
+  let restored=false,draft,selected,baseline,version,drag,stamp,request=0,compared,localOps=[],latest;
   function issue(text,ok=false) {
     message.textContent=text;message.classList.toggle('bad',!ok);
   }
@@ -112,7 +112,7 @@ export function revisionEditor(api) {
     api.pause();
     const {lesson,states,learning,revision}=api.read();
     if(learning)return api.error(new Error('Thoát chế độ học để sửa lịch sử.'));
-    stamp=revision;baseline=states.at(-1);compared=baseline;
+    restored=false;stamp=revision;baseline=states.at(-1);compared=baseline;
     draft=structuredClone(lesson);draft.schemaVersion=2;
     selected=Math.max(0,draft.cursor-1);
     $('rev-title').value=lesson.title.slice(0,100)+' · Phiên bản mới';
@@ -131,7 +131,7 @@ export function revisionEditor(api) {
   };
   $('rev-restore').onclick=()=>{
     if(!version)return;
-    draft=structuredClone(version.lesson);draft.schemaVersion=2;selected=Math.max(0,draft.cursor-1);
+    restored=true;draft=structuredClone(version.lesson);draft.schemaVersion=2;selected=Math.max(0,draft.cursor-1);
     compared=baseline;$('rev-compare').value='';$('rev-restore').disabled=true;refresh();
   };
   $('rev-fork').onclick=async()=>{
@@ -145,11 +145,11 @@ export function revisionEditor(api) {
   };
   $('rev-accept').onclick=async()=>{
     if(stamp!==api.read().revision)return issue('Bài đã thay đổi. Mở lại lịch sử để cập nhật.');
-    if(await api.replace(draft))dialog.close();
+    if(await api.replace(draft,restored))dialog.close();
   };
   $('rev-revert').onclick=()=>{
     const current=api.read().lesson;
-    draft=structuredClone(current);draft.schemaVersion=2;selected=Math.max(0,current.cursor-1);refresh();
+    restored=false;draft=structuredClone(current);draft.schemaVersion=2;selected=Math.max(0,current.cursor-1);refresh();
   };
   dialog.onclose=()=>{++request;draft=null;compared=baseline=latest=version=null;localOps=[];};
 }

@@ -62,12 +62,24 @@ with sync_playwright() as p:
   assert page.locator('#large-preview g[filter] > path').first.get_attribute('d') == page.locator('#preview g[filter] > path').first.get_attribute('d')
   page.click('[data-close="viewer"]')
   page.click('#shape-choose')
+  page.wait_for_selector('#region-dialog[open]')
   assert '96.0%' in page.locator('#outside-preview').inner_text()
   assert '4.0%' in page.locator('#inside-preview').inner_text()
   page.click('#region-close')
   assert page.locator('.timeline-step').count()==3
   ok('enlarged preview and both region choices keep the cut pending')
+  page.evaluate('''async () => {
+   document.getElementById('apply-shape').click();
+   document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+   const {compute}=await import('/src/tasks.js');
+   await compute('contact',{state:{pieces:[]}});
+  }''')
+  assert page.locator('.timeline-step').count()==3
+  assert page.locator('#shape-confirm').is_hidden()
+  ok('Escape invalidates pending cut work before it can alter the timeline')
+  page.click('#preview-shape')
   page.click('#apply-shape')
+  page.wait_for_selector('.timeline-step:nth-child(4)')
   assert page.locator('.timeline-step').count()==4
   assert page.locator('#area-label').inner_text().startswith('96.0');ok('drag cut penetrates four layers and removes expected area')
   page.click('#undo-btn');page.click('#unfold-btn');accept_confirm(page);assert page.locator('.timeline-step').count()==4

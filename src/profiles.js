@@ -1,3 +1,4 @@
+import {boundaries} from './boundaries.js';
 import {boolean as poly,earcut} from './vendor-kernel.js';
 import {applyMatrix,area,ccw,EPS,inverse,clipHalfPlane,rect} from './geometry.js';
 import {faceId,facePlane,projection,point3,normal,dot,sub} from './space.js';
@@ -27,6 +28,10 @@ export function unionRegions(regions) {
     shapes=next.filter(r=>r.length);
   }
   return shapes[0]||[];
+}
+export function faceContours(parts) {
+  const polygons=parts.map(p=>p.polygon);
+  try{return boundaries(polygons);}catch{return unionRegions(polygons.map(p=>[[p.map(snap)]]));}
 }
 export function faceGroups(pieces) {
   const groups=new Map();
@@ -66,7 +71,7 @@ export function cutProfile(state,op,limit) {
       continue;
     }
     const back=inverse(m),z=xy=>dot(n,sub(point3(p,applyMatrix(back,xy)),basis[2]));
-    const shape=unionRegions(parts.map(part=>[[part.polygon.map(pt=>snap(applyMatrix(m,pt)))]]));
+    const shape=faceContours(parts).map(poly=>poly.map(ring=>ring.map(pt=>snap(applyMatrix(m,pt)))));
     layers.push({p,parts,back,z,shape,index:layers.length});
   }
   const region=unionRegions(op.regions.map(r=>[r]));

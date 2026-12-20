@@ -3,7 +3,7 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Local-first flat-folding and paper-cutting lesson studio",
+  "description": "Local-first 2D and 3D paper folding, cutting and lesson studio",
   "engines": {
     "node": ">=22"
   },

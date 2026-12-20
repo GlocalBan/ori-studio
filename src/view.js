@@ -1,3 +1,4 @@
+import {facePlane,projection,point3,sub,normal,dot,faceId,pose} from './space.js';
 import {pathData,rect,clipHalfPlane,ccw,cross,applyMatrix,inverse,reflection,distance} from './geometry.js';
 import {worldPolygon,worldBounds} from './engine.js';
 export const escapeHTML = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -90,20 +91,30 @@ function paperFilter(id) {
 /** Fold creases in flat (unfolded) paper coordinates, for every fold before `cursor`.
  *  Pieces are convex, so each crease clips to one segment per crossed layer.
  *  A layer seen from its back shows the opposite crease type on the front face. */
+const creaseCache=new WeakMap();
 export function creaseSegments(operations,states,cursor=operations.length) {
   const out=[];
+  let cache=creaseCache.get(states);
+  if(!cache){cache=new Map();creaseCache.set(states,cache);}
   for(let i=0;i<Math.min(cursor,operations.length);i++) {
     const op=operations[i];
     if(op.type!=='fold'||op.disabled||!states[i]) continue;
+    const cached=cache.get(i);
+    if(cached&&cached.op===op){out.push(...cached.lines);continue;}
+    const start=out.length;
+    const basis=facePlane(states[i],op.plane),n=normal(...basis);
     for(const piece of states[i].pieces) {
+      if(op.targets&&!op.targets.includes(faceId(piece)))continue;
+      if(piece.pose&&piece.polygon.some(v=>Math.abs(dot(n,sub(point3(piece,v),basis[2])))>1e-5))continue;
       let a,b;
-      try {const inv=inverse(piece.matrix);a=applyMatrix(inv,op.a);b=applyMatrix(inv,op.b);}catch{continue;}
+      try {const inv=inverse(projection(piece,basis));a=applyMatrix(inv,op.a);b=applyMatrix(inv,op.b);}catch{continue;}
       const segment=clipLineToConvex(piece.polygon,a,b);
       if(!segment||distance(segment[0],segment[1])<.5) continue;
       const m=piece.matrix,flipped=m[0]*m[3]-m[1]*m[2]<0;
       const kind=flipped?(op.kind==='mountain'?'valley':'mountain'):op.kind;
       out.push({a:segment[0],b:segment[1],kind});
     }
+    cache.set(i,{op,lines:out.slice(start)});
   }
   return out;
 }
@@ -270,6 +281,13 @@ export function stepDiagram(before,op) {
   return `<svg viewBox="${box.x} ${box.y} ${box.width} ${box.height}" aria-hidden="true">${paths(before,true)}${overlay}</svg>`;
 }
 export function thumbnail(state,folded=true) {
+  if(folded&&state.pieces.some(p=>p.pose)) {
+    const screen=([x,y,z])=>[x*.91-y*.41,x*.24+y*.53-z*.81];
+    state={paper:state.paper,pieces:state.pieces.map(piece=>{
+      const [u,v,o]=pose(piece);
+      return {...piece,matrix:[...screen(u),...screen(v),...screen(o)]};
+    })};
+  }
   const b=fitBox(state,folded);
   return `<svg viewBox="${b.x} ${b.y} ${b.width} ${b.height}" aria-hidden="true">${paths(state,folded)}</svg>`;
 }
@@ -304,7 +322,7 @@ export function operationOverlay(op,state,{draft=false,scale=.5}={}) {
     if(len<.01) return '';
     let out='';
     if(op.side) {
-      const r=reflection(a,b);
+      const r=op.angle===undefined?reflection(a,b):flapTransform(a,b,Math.abs(op.angle)/180);
       let moving='',ghost='';
       for(const piece of state.pieces) {
         const part=clipHalfPlane(worldPolygon(piece),a,b,op.side);
@@ -312,7 +330,7 @@ export function operationOverlay(op,state,{draft=false,scale=.5}={}) {
         moving+=pathData(part);
         ghost+=pathData(part.map(p=>applyMatrix(r,p)));
       }
-      // Where the flap will land after the 180° flip, then the flap itself.
+      // Orthographic projection of the destination, then the moving flap.
       if(ghost) out+=`<path d="${ghost}" fill="#589477" fill-opacity=".1" stroke="#436f51" stroke-width=".55" stroke-dasharray="1.6 1.2" stroke-opacity=".8"/>`;
       if(moving) out+=`<path d="${moving}" fill="#589477" fill-opacity=".24"/>`;
     }

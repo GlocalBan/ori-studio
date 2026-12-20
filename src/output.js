@@ -1,11 +1,11 @@
 import {pathData} from './geometry.js';
-import {unionRegions} from './profiles.js';
+import {unionRegions,faceContours} from './profiles.js';
 import {worldPolygon} from './engine.js';
-import {exportSVG,fitBox} from './view.js';
+import {fitBox} from './view.js';
 
 export function outlineArt(state,folded,creases=[]) {
   const b=folded?fitBox(state):{x:0,y:0,width:state.paper.width,height:state.paper.height};
-  const regions=unionRegions(state.pieces.map(p=>[[(folded?worldPolygon(p):p.polygon).map(pt=>pt.map(v=>+v.toFixed(6)))]]));
+  const regions=!folded?faceContours(state.pieces):unionRegions(state.pieces.map(p=>[[(folded?worldPolygon(p):p.polygon).map(pt=>pt.map(v=>+v.toFixed(6)))]]));
   const path=regions.flat().map(pathData).join('');
   const edges=creases.map(({a,b,kind})=>`<path d="M${a}L${b}" stroke="${kind==='mountain'?'#a14d32':'#256856'}" stroke-width=".25" stroke-dasharray="${kind==='mountain'?'3 1 .6 1':'2 1'}"/>`).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${b.width}mm" height="${b.height}mm" viewBox="${b.x} ${b.y} ${b.width} ${b.height}"><path d="${path}" fill="none" stroke="#101d1a" stroke-width=".22"/>${edges?`<defs><clipPath id="outline"><path d="${path}" clip-rule="evenodd"/></clipPath></defs><g clip-path="url(#outline)">${edges}</g>`:''}</svg>`;

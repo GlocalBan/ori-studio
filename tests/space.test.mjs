@@ -66,3 +66,15 @@ test('XPBD keeps the pinned vertex fixed, falls under gravity, and respects the 
   assert.ok(simulation.x[5]<10&&simulation.x[5]>=0);
   assert.equal(vertices[1][2],10);
 });
+
+test('replaying flat cuts after a fold angle edit uses the original working plane',()=>{
+  const polygon=rect(120,70,140,90);
+  for(const op of [
+    {type:'cut',polygon},
+    {type:'region',keep:'outside',polygon},
+    {type:'slit',points:[[120,70],[140,90]],width:1}
+  ]) assert.throws(()=>applyOperation(right,op),/không chạm/);
+  const tilt=applyOperation(original,{...fold,angle:60});
+  near(materialArea(applyOperation(tilt,{type:'cut',polygon})),39200);
+  near(materialArea(applyOperation(tilt,{type:'region',keep:'inside',polygon})),800);
+});

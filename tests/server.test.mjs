@@ -15,4 +15,16 @@ test('static server serves app and correct MIME type',async()=>{const r=await fe
 test('server applies security headers and camera-only permission policy',async()=>{const r=await fetch(base);assert.match(r.headers.get('content-security-policy'),/object-src 'none'/);assert.equal(r.headers.get('x-content-type-options'),'nosniff');assert.match(r.headers.get('permissions-policy'),/microphone=\(\)/);});
 test('private project and system paths are not exposed',async()=>{for(const p of ['/package.json','/server.mjs','/.env','/tests/engine.test.mjs','/%2e%2e%2fetc%2fpasswd'])assert.equal((await fetch(base+p)).status,404);});
 test('server refuses mutation methods',async()=>{const r=await fetch(base,{method:'POST',body:'test'});assert.equal(r.status,405);});
-test('all service-worker app-shell assets are available',async()=>{for(const p of ['/sw.js','/manifest.webmanifest','/icon.svg','/styles.css','/src/app.js','/src/handles.js','/src/view.js','/src/geometry.js','/src/engine.js','/src/planner.js','/src/storage.js','/src/templates.js'])assert.equal((await fetch(base+p)).status,200,p);});
+test('all service-worker app-shell assets including lazy imports can be loaded',async()=>{
+  const source=await (await fetch(base+'/sw.js')).text();
+  const assets=source.match(/const ASSETS=\[([^\]]+)\]/)[1].split(',').map(item=>item.trim().slice(1,-1));
+  const {readdir}=await import('node:fs/promises');
+  for(const name of await readdir(new URL('../src/',import.meta.url))) {
+    if(name.endsWith('.js')) assert.ok(assets.includes('./src/'+name),name+' is missing in the offline cache');
+  }
+  for(const path of assets){
+    const response=await fetch(new URL(path,base));
+    assert.equal(response.status,200,path);
+    await response.arrayBuffer();
+  }
+});

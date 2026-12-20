@@ -472,7 +472,7 @@ body.expanded .canvas-wrap{height:calc(100dvh - 250px);min-height:390px}
   .header-actions .button,#save-btn{padding:6px 9px;min-height:34px;font-size:12px;gap:5px}
   .top-nav{order:3;width:100%;padding:0;border:0}
   .top-nav button{font-size:12px;gap:6px;padding:7px 5px}
-  .project-actions span,.history-controls+.project-actions #help-btn .icon{display:none}
+  .project-actions span,.project-actions #help-btn .icon{display:none}
   .project-actions #help-btn{font-size:0}
   .project-actions #help-btn:after{content:'?';font-size:16px}
   .title-row input{font-size:16px;max-width:100%;width:100%;padding-right:0;text-overflow:ellipsis}.title-row{flex:1}.project-heading{gap:2px}
@@ -535,7 +535,7 @@ body.expanded .canvas-wrap{height:calc(100dvh - 250px);min-height:390px}
   #print-lesson p{font-size:10pt;overflow-wrap:anywhere;margin:2mm 0 0}
 }
 
-#template-list{grid-template-columns:repeat(5,minmax(0,1fr))}
+#template-list{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:800px){#template-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #library-search{width:100%;padding:11px 14px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface-2)}
 .lesson-card-actions{flex-wrap:wrap;gap:4px}
@@ -600,7 +600,7 @@ body.expanded .canvas-wrap{height:calc(100dvh - 250px);min-height:390px}
 @media(max-width:430px){.project-actions .button span{display:none}}
 
 #extra-buttons{margin-top:5px}
-#more-tools{font-size:12px;font-weight:600;color:var(--green);min-height:30px;padding:5px 9px;background:var(--green-50)}
+#more-tools{flex-direction:row;font-size:12px;font-weight:600;color:var(--green);min-height:30px;padding:5px 9px;background:var(--green-50)}
 #more-tools[aria-expanded=true] .icon{transform:rotate(45deg)}
 #extra-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:4px;margin-top:5px}
 #extra-grid button{display:flex;align-items:center;gap:5px;padding:7px 4px;border-radius:6px;font-size:11px;color:var(--ink-2);font-weight:550}
@@ -650,3 +650,7 @@ body.expanded .canvas-wrap{height:calc(100dvh - 250px);min-height:390px}
   #print-lesson .template-art svg{outline:.15mm dotted #888}
   #print-lesson.full-scale footer{display:flex;align-items:center;gap:10mm;font-size:10pt}
 }
+
+#guide-list{display:flex;flex-wrap:wrap;gap:5px;margin-block:5px}
+#guide-list button{font-size:11px;padding:3px 6px;background:var(--mint);border-radius:5px}
+#measure-info{font-size:12px;line-height:1.5}

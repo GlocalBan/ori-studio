@@ -1,14 +1,15 @@
+import {guides} from './guides.js';
 import {outlineArt,png,printSheets} from './output.js';
 import {revisionEditor} from './revisions.js';
 import {cutControls} from './cuts.js';
-import {shapes,pointerPath,bezier,simplify,segmentDistance} from './drawing.js';
+import {shapes,pointerPath,bezier,simplify} from './drawing.js';
 import {workbench} from './workbench.js';
 import {signedAngle} from './space.js';
 import {compileData,timeline,snapTargets} from './cache.js';
 import {compute} from './tasks.js';
 import {shapeHandles,transformBox,closestVertex} from './handles.js';
-import {connectedParts,DEFAULT_PAPER,LIMITS,initialState,applyOperation,worldPolygon,worldBounds,materialArea,appendOperation,validateLesson} from './engine.js';
-import {cross,distance,area,cutOutline,pathData,bounds} from './geometry.js';
+import {connectedParts,DEFAULT_PAPER,LIMITS,applyOperation,worldBounds,materialArea,appendOperation,validateLesson} from './engine.js';
+import {cross,distance,pathData,bounds} from './geometry.js';
 import {saveLesson,saveProducts,listLessons,deleteLesson,saveDraft,getDraft} from './storage.js';
 import {templates,flower} from './templates.js';
 import {photoEditor} from './photo.js';
@@ -22,7 +23,7 @@ let previewFolded=false,learning=false,playFromStart=true,playTimer=null,toastTi
 let draftQueue=Promise.resolve(),storageWarning=false;
 let stream=null,cameraToken=0,imageToken=0;
 let animationFrame=null,overlayFrame=null,lastSnap=null,angleLocked=false,hovering=false,showCreases=true;
-const SNAP_LABELS={vertex:'Đỉnh',center:'Tâm giấy',edge:'Giữa cạnh',grid:'Lưới'};
+const SNAP_LABELS={vertex:'Đỉnh',center:'Tâm giấy',edge:'Mép giấy',grid:'Lưới',guide:'Đường dẫn',intersection:'Giao điểm'};
 const fmt=v=>Number.isFinite(v)?String(Math.round(v*10)/10):'—';
 const screenAngle=(a,b)=>((-Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI)+360)%360;
 /** In-app confirmation. Escape, the close button or Cancel all resolve to false. */
@@ -63,20 +64,21 @@ function ensureModern(){
   lesson=validateLesson({...lesson,schemaVersion:2});
   savedId=null;
 }
-async function replaceProject(candidate){
+async function replaceProject(candidate,asCopy=false){
   const stamp=revision;
   try {
     const data=timeline(await compute('compile',candidate,documentToken));
     if(stamp!==revision)return false;
-    if(lesson.schemaVersion===1&&candidate.schemaVersion===2)savedId=null;
+    if(asCopy||(lesson.schemaVersion===1&&candidate.schemaVersion===2))savedId=null;
     lesson=data.validated;states=data.snapshots;documentToken++;
     pause();shapePreview=false;draftPoints=[];drag=null;measurement=null;
     zoomBox=fitBox(state());syncInputs();touch();render(true);return true;
   }catch(error){report(error);return false;}
 }
 const board=()=>space.board(state());
+const ruler=guides(()=>{measurement=null;render(false);});
 const cuts=cutControls({
-  select:selectTool,layers:()=>space.layerInfo(),spatial:()=>state().pieces.some(p=>p.pose),
+  select:selectTool,layers:()=>space.layerInfo(),spatial:()=>state().pieces.length>=350||state().pieces.some(p=>p.pose),
   refresh:()=>isShapeTool()?previewShape():render(false)
 });
 revisionEditor({read:readProject,pause,error:report,id:newID,replace:replaceProject});
@@ -92,7 +94,6 @@ function pendingOperation(){
   return null;
 }
 function blank(paper=DEFAULT_PAPER) {return {schemaVersion:1,title:'Bài gấp mới',paper:{...paper},operations:[],cursor:0};}
-const compile=candidate=>timeline(compileData(candidate));
 let loadRequest=0;
 function confirmReplace() {
   return !dirty?Promise.resolve(true):askConfirm({title:'Thay bài đang mở?',message:'Bài hiện tại có thay đổi chưa lưu vào thư viện, bản nháp sẽ bị ghi đè. Bấm Hủy nếu muốn Lưu bài hoặc Xuất JSON trước.',ok:'Thay bài',danger:true});
@@ -100,12 +101,17 @@ function confirmReplace() {
 const openLesson=(candidate,options)=>loadLesson(candidate,options).catch(error=>{report(error);return false;});
 async function loadLesson(candidate,{ask=true,id=null,isDirty=false}={}) {
   const request=++loadRequest,stamp=revision;
-  const {validated,snapshots}=timeline(await compute('compile',candidate,documentToken));
+  const compiled=candidate?.operations?.length===0
+    ? compileData(candidate)
+    : await compute('compile',candidate,documentToken);
+  const {validated,snapshots}=timeline(compiled);
   if(request!==loadRequest||stamp!==revision)return false;
-  if(ask&&!await confirmReplace()) return false;
+  if(ask&&dirty&&!await confirmReplace()) return false;
+  if(request!==loadRequest||stamp!==revision)return false;
   pause();setMobileResult(false);learning=false;lesson=validated;states=snapshots;savedId=id;dirty=isDirty;revision++;documentToken++;
   shapePreview=false;draftPoints=[];drag=null;measurement=null;zoomBox=fitBox(state());
-  playFromStart=true;
+  playFromStart=true;ruler.reset();
+  $('pattern').value='none';$('new-angle').value=180;
   syncInputs();render(true);scheduleDraft();return true;
 }
 function syncInputs() {
@@ -129,7 +135,7 @@ function flushDraft() {
   });
 }
 function touch() {dirty=true;revision++;scheduleDraft();}
-async function commit(op) {
+async function commit(op,prepared) {
   if(learning) {toast('Thoát chế độ học để chỉnh sửa.');return false;}
   try {
     if(op.type==='fold'&&op.angle===undefined) {
@@ -145,9 +151,9 @@ async function commit(op) {
     const next=validateLesson(appendOperation(lesson,op));
     const stamp=revision;
     const operation=next.operations.at(-1);
-    const nextState=state().pieces.length>350||operation.type==='profile'
+    const nextState=prepared??(state().pieces.length>350||operation.type==='profile'||(operation.angle!==undefined&&state().pieces.length>80)
       ? (await compute('apply',{state:state(),op:operation},documentToken)).snapshot
-      : applyOperation(state(),operation);
+      : applyOperation(state(),operation));
     if(stamp!==revision)return false;
     states.check(lesson.cursor,nextState);
     if(lesson.cursor<lesson.operations.length) {
@@ -155,6 +161,7 @@ async function commit(op) {
       const ok=await askConfirm({title:'Thay thế các bước phía sau?',message:`Bạn đang ở bước ${cursor}/${total}. Thao tác mới sẽ xóa ${dropped} bước phía sau và không thể làm lại chúng nữa.`,ok:'Thay thế',danger:true});
       if(!ok||token!==documentToken||cursor!==lesson.cursor||total!==lesson.operations.length) return false;
     }
+    if(learning||stamp!==revision)return false;
     if(lesson.schemaVersion===1&&next.schemaVersion===2)savedId=null;
     pause();playFromStart=false;states.append(next,nextState);lesson=next;shapePreview=false;draftPoints=[];drag=null;measurement=null;
     if(op.type==='fold'||op.type==='unfold'||op.part||op.keep==='inside') zoomBox=fitBox(state());
@@ -183,7 +190,7 @@ function labelFor(op) {
   if(op?.disabled)return 'Tạm tắt · '+op.type;
   if(op?.type==='profile')return op.keep==='inside'?'Giữ vùng chọn':'Cắt đường bao';
   if(op?.type==='fold')return (op.kind==='mountain'?'Gấp núi ':'Gấp thung lũng ')+Math.abs(signedAngle(op))+'°';
-  return !op?'Chuẩn bị giấy':op.type==='fold'?(op.kind==='mountain'?'Gấp núi 180°':'Gấp thung lũng 180°'):op.type==='slit'?(op.points.length===2?'Cắt thẳng':'Cắt nối đoạn'):op.type==='region'?(op.keep==='inside'?'Xóa phần ngoài':'Xóa phần trong'):op.type==='cut'?'Cắt xuyên các lớp':'Mở hết giấy';}
+  return !op?'Chuẩn bị giấy':op.type==='slit'?(op.points.length===2?'Cắt thẳng':'Cắt nối đoạn'):op.type==='region'?(op.keep==='inside'?'Xóa phần ngoài':'Xóa phần trong'):op.type==='cut'?'Cắt xuyên các lớp':'Mở hết giấy';}
 function shortLabel(op) {
   if(!op) return 'Tờ giấy';
   if(op.disabled)return 'Tạm tắt';
@@ -196,12 +203,12 @@ function shortLabel(op) {
 }
 function glyphFor(op) {
   if(!op) return 'sheet';
-  return {fold:'fold',slit:op.points?.length>2?'polyline':'line',region:'polyline',cut:'scissors',unfold:'unfold'}[op.type]||'fold';
+  return {fold:'fold',slit:op.points?.length>2?'polyline':'line',region:'polyline',cut:'scissors',profile:'scissors',unfold:'unfold'}[op.type]||'fold';
 }
 function description(op) {
   if(!op) return 'Chọn hai điểm cho nếp gấp, hoặc mở một mẫu trong thư viện.';
   if(op.disabled)return 'Bước này đang tạm tắt trong lịch sử.';
-  if(op.type==='fold'&&op.angle!==undefined)return 'Gấp '+Math.abs(op.angle)+'° theo nếp đã chọn. '+op.note;
+  if(op.type==='fold'&&op.angle!==undefined)return 'Gấp '+Math.abs(op.angle)+'° theo nếp đã chọn. '+(op.note||'');
   if(op.note) return op.note;
   if(op.type==='profile')return 'Cắt theo đường bao trên '+(op.front?'lớp đầu tiên':op.targets?'các mặt đã chọn':'tất cả lớp')+'.';
   if(op.part) return `Cắt theo nét đánh dấu rồi ${op.part.rest?'bỏ':'chỉ giữ'} mảnh ${op.part.index+1} khi trải phẳng.`;
@@ -285,11 +292,11 @@ function editorScale() {const m=$('editor').getScreenCTM();return m&&Math.abs(m.
 function draftOverlay() {
   const scale=editorScale();
   if(learning) return operationOverlay(lesson.operations[lesson.cursor],state(),{scale});
-  let overlay='';
+  let overlay=ruler.overlay(scale,tool==='measure',state())+space.highlight(board());
   if(tool==='fold'&&draftPoints.length) {
     const a=draftPoints[0],b=draftPoints[1]||pointer||a;
     const side=draftPoints.length===2&&pointer?Math.sign(cross(a,b,pointer)):undefined;
-    overlay=operationOverlay({type:'fold',a,b,side,kind:$('fold-kind').value},state(),{draft:true,scale});
+    overlay+=operationOverlay({type:'fold',a,b,side,angle:+$('new-angle').value,kind:$('fold-kind').value},board(),{draft:true,scale});
     if(draftPoints.length===1) overlay+=`<circle cx="${a[0]}" cy="${a[1]}" r="${4*scale}" fill="#33573f"/>`;
   }
   if(isLineTool()&&draftPoints.length) {
@@ -328,13 +335,13 @@ function renderCanvases() {
   $('grid-btn').setAttribute('aria-pressed',String($('grid-toggle').checked));
   $('snap-btn').setAttribute('aria-pressed',String($('snap-toggle').checked));
   renderSVG($('editor'),board(),{folded:true,grid:$('grid-toggle').checked,gridSize:Number($('grid-size').value),margin:Math.max(0,Math.min(50,Number($('margin').value)||0)),mesh:$('mesh-toggle').checked,box:zoomBox,paperGuide:true,overlay:draftOverlay()});
-  const key=[documentToken,revision,previewFolded,showCreases,learning,shapePreview,tool,space.active].join();
-  if(hasPreview())queueResult();else if(renderResult.key!==key||$('result-title').textContent!=='Thành phẩm')renderResult();
+  const key=[documentToken,revision,previewFolded,showCreases,learning,hasPreview(),tool,space.active].join();
+  if(hasPreview())queueResult();else if(renderResult.key!==key)renderResult();
   renderResult.key=key;
   $('preview-flat').setAttribute('aria-pressed',String(!previewFolded));
   $('preview-folded').setAttribute('aria-pressed',String(previewFolded));
   $('crease-toggle').hidden=previewFolded;
-  $('zoom-label').textContent=Math.round(fitBox(state()).width/zoomBox.width*100)+'%';
+  $('zoom-label').textContent=Math.round(fitBox(board()).width/zoomBox.width*100)+'%';
 }
 let resultTimer,resultSerial=0;
 function queueResult() {
@@ -424,6 +431,8 @@ function updateHint() {
   $('tool-hint').textContent=!learning&&isShapeTool()&&shapePreview
     ? 'Kéo tâm để di chuyển, kéo góc để đổi cỡ, kéo nút tròn để xoay.'
     : text;
+  $('measure-options').hidden=learning||tool!=='measure';
+  $('ruler-actions').hidden=$('measure-mode').value!=='patch';
   $('shape-settings').hidden=learning||!isShapeTool();
   $('shape-confirm').hidden=learning||!isShapeTool()||!shapePreview;
   if(isShapeTool()&&shapePreview) $('shape-summary').textContent=`${cuts.names[tool]} ${fmt($('cut-w').valueAsNumber)} × ${fmt($('cut-h').valueAsNumber)} mm`;
@@ -451,9 +460,10 @@ function updateHint() {
   if(isLineTool()&&!learning) syncPointList();
 }
 function selectTool(value) {
-  if(learning) return;
+  invalidateCut();if(learning) return;
+  if(document.body.classList.contains('space-wide'))document.body.classList.remove('space-wide');
   setMobileResult(false);
-  tool=value;shapePreview=false;draftPoints=[];drag=null;measurement=null;
+  ruler.clear();freePoints=[];tool=value;shapePreview=false;draftPoints=[];drag=null;measurement=null;
   document.querySelectorAll('[data-tool]').forEach(b=>{const on=b.dataset.tool===value;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});
   $('editor').style.cursor=value==='pan'?'grab':'crosshair';render(false);
 }
@@ -464,14 +474,16 @@ function pointerPosition(e,{snap=true,track=false}={}) {
   let p=[pt.x,pt.y],snapped=null,locked=false;
   if(snap&&!e.altKey&&$('snap-toggle').checked) {
     const step=Number($('grid-size').value),candidates=[];
-    candidates.push(...snapTargets(board(),p,9/Math.max(Math.abs(matrix.a),.01)));
+    const snapRadius=Math.min(100,9/Math.max(Math.abs(matrix.a),.01));
+    try {candidates.push(...ruler.targets(board(),p,snapRadius));}catch{}
+    candidates.push(...snapTargets(board(),p,snapRadius));
     const {width:w,height:h}=lesson.paper;
     candidates.push([[w/2,h/2],'center'],[[w/2,0],'edge'],[[w/2,h],'edge'],[[0,h/2],'edge'],[[w,h/2],'edge']);
     candidates.push([[Math.round(p[0]/step)*step,Math.round(p[1]/step)*step],'grid']);
     const tolerance=9/Math.max(Math.abs(matrix.a),.01);
     // Vertices come first and win ties, so a paper corner reads as "Đỉnh", not "Lưới".
     let closest=tolerance;const unsnapped=[...p];
-    for(const [q,kind] of candidates){const d=distance(unsnapped,q);if(d<closest-1e-9){p=q;closest=d;snapped={point:q,kind};}}
+    for(const [q,kind] of candidates){const d=distance(unsnapped,q);if(d<closest-1e-9){p=q;closest=d;snapped={point:q,kind};if(kind==='intersection')break;}}
   }
   const constrain=tool==='fold'?draftPoints.length===1:isLineTool()&&draftPoints.length&&!hasPath();
   if(snap&&!drag?.vertexEdit&&constrain&&(e.shiftKey||$('angle-toggle').checked)) {
@@ -538,7 +550,7 @@ function slitWidth() {
 function cutLine(points) {
   try{if($('slit-width').reportValidity())offerCut(cuts.path(points));}catch(e){report(e);}
 }
-$('path-cancel').onclick=()=>{draftPoints=[];freePoints=[];render(false);};
+$('path-cancel').onclick=()=>{invalidateCut();draftPoints=[];freePoints=[];render(false);};
 $('path-apply').onclick=finishPath;
 $('path-region').onclick=()=>cutRegion();
 $('resize-line').onclick=()=>{
@@ -568,16 +580,24 @@ $('slit-width').addEventListener('input',queueCanvasRender);
 $('cut-region').addEventListener('click',()=>cutRegion());
 const regionDialog=$('region-dialog');
 const sides=['outside','inside'];
-let sideNames,choices,pendingCut;
+let sideNames,choices,pendingCut,pendingPieces,cutRequest=0;
+// A canceled or redrawn cut may still have a worker response in flight.
+function invalidateCut(){cutRequest++;}
+$('editor').addEventListener('pointerdown',invalidateCut);
+$('tool-settings').addEventListener('input',invalidateCut);
+
 async function offerCut(op) {
+  const request=++cutRequest;
   try {
     const stamp=revision;
-    const {parts}=await compute('apply',{state:state(),op},documentToken);
-    if(stamp!==revision||regionDialog.open)return;
-    if(parts.length<=1||parts.length<=pieceCount(state())) return commit(op);
+    const checked=validateLesson(appendOperation(lesson,op)).operations.at(-1);
+    const {snapshot,parts}=await compute('apply',{state:state(),op:checked},documentToken);
+    if(request!==cutRequest||stamp!==revision||learning||regionDialog.open)return;
+    counts.set(snapshot,parts.length);
+    if(parts.length<=1||parts.length<=pieceCount(state())) return commit(checked,snapshot);
     pause();
-    pendingCut=op;
-
+    pendingCut=checked;
+    pendingPieces=parts;
     pointer=null;
     const picker=$('part-index');
     picker.replaceChildren(...parts.map((pieces,i)=>{
@@ -586,14 +606,18 @@ async function offerCut(op) {
     }));
     showParts();
     regionDialog.showModal();
-  } catch(error) {report(error);}
+    return true;
+  } catch(error) {if(request===cutRequest)report(error);}
 }
 function showParts() {
   const index=Number($('part-index').value),count=$('part-index').length;
   showChoices({
     outside:{...pendingCut,part:{index,rest:false}},
     inside:{...pendingCut,part:{index,rest:true}}
-  },{outside:`Mảnh ${index+1}`,inside:count===2?'Mảnh 2':'Các mảnh còn lại'});
+  },{outside:`Mảnh ${index+1}`,inside:count===2?'Mảnh 2':'Các mảnh còn lại'},{
+    outside:{paper:lesson.paper,pieces:pendingPieces[index]},
+    inside:{paper:lesson.paper,pieces:pendingPieces.flatMap((parts,i)=>i===index?[]:parts)}
+  });
 }
 $('part-index').addEventListener('change',showParts);
 $('keep-all').addEventListener('click',()=>{
@@ -605,9 +629,8 @@ let products=null;
 for(const [id,keep] of [['remove-inside','outside'],['remove-outside','inside']]){
   $(id).onclick=()=>{try{commit(regionOperation(keep));}catch(e){report(e);}};
 }
-$('split-direct').addEventListener('click',()=>{
-  cutRegion();
-  if(regionDialog.open) $('split-products').click();
+$('split-direct').addEventListener('click',async()=>{
+  if(await cutRegion()) $('split-products').click();
 });
 function chooseShapePart() {
   const inside=shapeOp(null,true,'inside'),outside=shapeOp(null,true,'outside');
@@ -615,24 +638,29 @@ function chooseShapePart() {
 }
 $('shape-parts').addEventListener('click',chooseShapePart);
 $('shape-choose').addEventListener('click',chooseShapePart);
-function cutRegion(operations) {
+async function cutRegion(operations) {
   if(!operations&&drawnPoints().length<3) return;
+  const request=++cutRequest;
   pause();
   pointer=null;
   renderCanvases();
   try {
     pendingCut=null;
-    showChoices(operations||{outside:regionOperation('outside'),inside:regionOperation('inside')},
-      {outside:'Phần ngoài',inside:'Phần trong'});
+    const pair=operations||{outside:regionOperation('outside'),inside:regionOperation('inside')};
+    const stamp=revision;
+    const [outside,inside]=await Promise.all(sides.map(side=>compute('apply',{state:state(),op:pair[side]},documentToken)));
+    if(request!==cutRequest||stamp!==revision||learning||regionDialog.open)return;
+    showChoices(pair,{outside:'Phần ngoài',inside:'Phần trong'},{outside:outside.snapshot,inside:inside.snapshot});
     regionDialog.showModal();
-  } catch(error) {report(error);}
+    return true;
+  } catch(error) {if(request===cutRequest)report(error);}
 }
-function showChoices(operations,names) {
+function showChoices(operations,names,results) {
   products=null;
   choices=operations;
   sideNames=names;
   for(const side of sides) {
-    const result=applyOperation(state(),choices[side]);
+    const result=results[side];
     const preview=$(side+'-preview');
     preview.innerHTML=thumbnail(result,false);
     const share=100*materialArea(result)/materialArea(state());
@@ -672,7 +700,7 @@ $('split-products').addEventListener('click',async()=>{
       const candidate=appendOperation(lesson,choices[side]);
       const suffix=' — '+sideNames[side];
       candidate.title=lesson.title.trim().slice(0,120-suffix.length)+suffix;
-      const {validated}=compile(candidate);
+      const {validated}=await compute('compile',candidate,documentToken);
       pair[side]={id:newID(),lesson:validated,updatedAt};
     }
     await saveProducts([pair.inside,pair.outside]);
@@ -746,7 +774,7 @@ for(const input of $('shape-settings').querySelectorAll('input[id^=cut-]')) {
 $('preview-shape').addEventListener('click',previewShape);
 $('apply-shape').addEventListener('click',applyShape);
 $('shape-apply').addEventListener('click',applyShape);
-$('shape-cancel').addEventListener('click',()=>{shapePreview=false;render(false);});
+$('shape-cancel').addEventListener('click',()=>{invalidateCut();shapePreview=false;render(false);});
 $('editor').addEventListener('pointerdown',e=>{
   if(!e.isPrimary) return;
   if(e.button===1) {
@@ -768,6 +796,7 @@ $('editor').addEventListener('pointerdown',e=>{
   }
   const p=pointerPosition(e);
   pointer=p;
+  if(tool==='measure'&&ruler.mark(p))return;
   if(['polyline','line','bezier'].includes(tool)&&draftPoints.length) {
     const index=closestVertex(draftPoints,raw,(e.pointerType==='touch'?14:8)*editorScale());
     if(index>=0&&!e.altKey) {
@@ -893,20 +922,20 @@ $('editor').addEventListener('pointerup',e=>{
   }
 });
 $('editor').addEventListener('pointercancel',()=>{
-  if(tool==='line'&&!drag?.pan) draftPoints=[];
+  if((tool==='line'||drag?.drawing)&&!drag?.pan) draftPoints=[];
   if(drag?.handle) setBox(drag.box);
   if(drag?.vertexEdit) draftPoints[drag.index]=drag.original;
   drag=null;
   render(false);
 });
 function zoom(factor,pivot) {
-  const original=fitBox(state());
+  const original=fitBox(board());
   if(zoomBox.width*factor<original.width/8||zoomBox.width*factor>original.width*4) return;
   const p=pivot||[zoomBox.x+zoomBox.width/2,zoomBox.y+zoomBox.height/2];
   zoomBox={x:p[0]-(p[0]-zoomBox.x)*factor,y:p[1]-(p[1]-zoomBox.y)*factor,width:zoomBox.width*factor,height:zoomBox.height*factor};renderCanvases();
 }
 $('editor').addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY>0?1.12:1/1.12,pointerPosition(e,{snap:false}));},{passive:false});
-document.querySelectorAll('[data-zoom]').forEach(button=>button.addEventListener('click',()=>{const value=button.dataset.zoom;if(value==='fit'){zoomBox=fitBox(state());renderCanvases();}else zoom(value==='in'?1/1.2:1.2);}));
+document.querySelectorAll('[data-zoom]').forEach(button=>button.addEventListener('click',()=>{const value=button.dataset.zoom;if(value==='fit'){zoomBox=fitBox(board());renderCanvases();}else zoom(value==='in'?1/1.2:1.2);}));
 $('tool-buttons').addEventListener('click',e=>{const button=e.target.closest('[data-tool]');if(button)selectTool(button.dataset.tool);});
 $('fold-v').addEventListener('click',()=>{const b=worldBounds(board()),x=b.x+b.width/2;commit({type:'fold',a:[x,b.y],b:[x,b.y+b.height],side:-1,kind:$('fold-kind').value,note:'Gấp nửa phải sang trái theo đường giữa khung giấy hiện tại.'});});
 $('fold-h').addEventListener('click',()=>{const b=worldBounds(board()),y=b.y+b.height/2;commit({type:'fold',a:[b.x,y],b:[b.x+b.width,y],side:1,kind:$('fold-kind').value,note:'Gấp nửa dưới lên trên theo đường giữa khung giấy hiện tại.'});});
@@ -1162,6 +1191,7 @@ $('expand-preview').addEventListener('click',()=>{
   viewerBounds=fitBox(snapshot,previewFolded);
   $('viewer-title').textContent=shapePreview?'Xem trước · '+lesson.title:lesson.title;
   $('viewer').showModal();
+  viewer.replaceChildren();
   const creases=showCreases&&!previewFolded?creaseSegments(lesson.operations,states,lesson.cursor):[];
   renderSVG(viewer,snapshot,{folded:previewFolded,creases});
   const art=document.createElementNS(viewer.namespaceURI,'g');
@@ -1210,6 +1240,12 @@ function filterLibrary() {
 }
 $('library-search').addEventListener('input',filterLibrary);
 let libraryRequest=0;
+const cardObserver=new IntersectionObserver(entries=>{
+  for(const entry of entries)if(entry.isIntersecting) {
+    cardObserver.unobserve(entry.target);entry.target.paint();
+  }
+},{root:$('library-dialog'),rootMargin:'120px'});
+$('library-dialog').addEventListener('close',()=>{cardObserver.disconnect();libraryRequest++;});
 async function openLibrary() {
   const request=++libraryRequest;
   $('library-search').value='';
@@ -1228,12 +1264,29 @@ async function openLibrary() {
   }catch(error){report(error);}
 }
 function lessonCard(item,parent,id=null) {
-  const {validated,snapshots}=compile(item),card=document.createElement('article');card.className='lesson-card';
-  card.innerHTML=thumbnail(snapshots.at(-1),validated.operations.every(op=>op.type==='fold'));
+  const validated=validateLesson(item),card=document.createElement('article');
+  card.className='lesson-card';
+  const spatial=validated.operations.some(op=>op.angle!==undefined);
+  const preview=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  preview.setAttribute('aria-hidden','true');card.append(preview);
+  const draw=async()=>{
+    try {
+      const {snapshots}=timeline(await compute('compile',validated,libraryRequest));
+      if(card.isConnected)preview.outerHTML=thumbnail(snapshots.at(-1),spatial||validated.operations.every(op=>op.type==='fold'));
+    }catch{card.title='Bài học có bước không hợp lệ.';}
+  };
+  card.paint=draw;cardObserver.observe(card);
   const h=document.createElement('h4');h.textContent=validated.title;card.append(h);
   const p=document.createElement('p');p.textContent=item.description||`${item.operations.length} bước · ${item.paper.width} × ${item.paper.height} mm`;card.append(p);
   const row=document.createElement('div');row.className='lesson-card-actions';
-  const open=document.createElement('button');open.textContent='Mở bài ↗';open.addEventListener('click',async()=>{if(await openLesson(validated,{id}))$('library-dialog').close();});row.append(open);
+  const open=document.createElement('button');open.textContent=spatial?'Mở 3D ↗':'Mở bài ↗';
+  open.addEventListener('click',async()=>{
+    if(await openLesson(validated,{id})) {
+      $('library-dialog').close();
+      if(spatial&&!space.active)await space.toggle(true);
+    }
+  });
+  row.append(open);
   if(id) {
     const copy=document.createElement('button');
     copy.textContent='Nhân bản';
@@ -1320,7 +1373,7 @@ window.addEventListener('keydown',e=>{
     expandEditor(false);
     return;
   }
-  if(e.key==='Escape'){shapePreview=false;draftPoints=[];drag=null;measurement=null;pause();render(false);return;}
+  if(e.key==='Escape'){invalidateCut();ruler.clear();shapePreview=false;draftPoints=[];drag=null;measurement=null;pause();render(false);return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();$('save-btn').click();return;}
   if(e.key==='Enter'&&!learning&&isShapeTool()&&shapePreview&&
     (document.activeElement===$('editor')||document.activeElement===document.body||document.activeElement?.tagName==='INPUT'&&$('shape-settings').contains(document.activeElement))){e.preventDefault();applyShape();return;}
@@ -1330,7 +1383,7 @@ window.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();goto(lesson.cursor+1);return;}
   if(e.ctrlKey||e.metaKey||(e.altKey&&!(shapePreview&&e.key.startsWith('Arrow'))))return;
   if(!learning&&isLineTool()&&draftPoints.length) {
-    if(e.key==='Backspace'){e.preventDefault();removePoint();return;}
+    if(e.key==='Backspace'&&tool==='polyline'){e.preventDefault();removePoint();return;}
     if(e.key==='Enter'){e.preventDefault();finishPath();return;}
   }
   if(e.code==='Space'){e.preventDefault();play();return;}

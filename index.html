@@ -85,6 +85,11 @@
         </select></label>
         <div class="dual-fields" id="pattern-values"></div>
       </details>
+      <section id="measure-options" class="tool-section" hidden>
+        <label class="field">Đo kích thước<select id="measure-mode"><option value="line">Khoảng cách và góc</option><option value="patch">Diện tích vùng</option></select></label>
+        <p id="measure-info" class="muted"></p>
+        <div class="quick-actions" id="ruler-actions" hidden><button id="pop-ruler">Bỏ điểm</button><button id="clear-ruler">Đo lại</button></div>
+      </section>
       <section class="tool-section" id="layer-panel" hidden>
         <h3>Mặt làm việc</h3>
         <select id="work-plane" aria-label="Mặt làm việc"></select>
@@ -154,6 +159,10 @@
           <label class="field">Ô lưới<select id="grid-size"><option value="1">1 mm</option><option value="2">2 mm</option><option value="5">5 mm</option><option value="10" selected>10 mm</option><option value="20">20 mm</option></select></label>
           <label class="field">Lề an toàn<input id="margin" type="number" min="0" max="50" value="5"></label>
         </div>
+        <label class="switch-label"><input type="checkbox" id="edge-snap">Bám dọc mép giấy</label>
+        <div class="dual-fields"><label class="field">Mốc X<input type="number" id="guide-x" value="100"></label><label class="field">Mốc Y<input type="number" id="guide-y" value="100"></label></div>
+        <label class="field">Góc đường dẫn (°)<input type="number" step=".1" id="guide-angle" value="45"></label>
+        <button class="button full secondary" id="guide-add">Thêm đường dẫn</button><div id="guide-list"></div>
         <label class="switch-label"><input id="mesh-toggle" type="checkbox">Hiện phân mảnh hình học</label>
       </details>
       <details class="tool-section preferences paper-config">
@@ -378,12 +387,15 @@
   <p id="region-error" role="alert" hidden></p>
 </dialog>
 <dialog id="help-dialog"><div class="dialog-header"><h2>Cách dùng ORI Studio</h2><button class="icon-button" data-close="help-dialog" aria-label="Đóng">×</button></div><div class="help-content">
-  <h3>Gấp giấy</h3><p>Chọn Gấp nếp, bấm 2 điểm, rồi bấm vào phía muốn lật. Bóng mờ nét đứt cho biết mép giấy sẽ nằm ở đâu sau khi lật. Hoặc dùng Gấp dọc / Gấp ngang. Mỗi nếp lật 180° tất cả các lớp ở phía đó.</p>
+  <h3>Gấp giấy</h3><p>Chọn Gấp nếp, bấm 2 điểm, rồi bấm vào phía muốn lật. Bóng mờ nét đứt cho biết mép giấy sẽ nằm ở đâu sau khi lật. Hoặc dùng Gấp dọc / Gấp ngang. Nhập góc từ −180° đến 180°. Bật 3D để quan sát giấy khi gấp dở.</p>
+  <h3>Không gian 3D</h3><p>Trong Thư viện, chọn Nếp đèn lồng 3D để thử. Kéo để xoay, cuộn để thu phóng và kéo chuột phải để di chuyển. Bấm vào một mặt để đặt bàn cắt vuông góc với mặt đó. Chọn lớp trong Mặt làm việc. Ẩn chỉ đổi cách xem, khóa sẽ loại mặt khỏi thao tác cắt.</p>
+  <p>Ở bước gấp, kéo thanh góc hoặc bật biểu tượng bàn tay rồi kéo trực tiếp trên giấy. Nhấn Áp dụng để cập nhật, hoặc × để hủy. Dùng Lịch sử để sửa các nếp trước đó, kiểm tra những bước sau và lưu phiên bản mới.</p>
+  <h3>Vật liệu và mô phỏng</h3><p>Nút tùy chỉnh trong khung 3D mở thiết lập giấy, ánh sáng, góc chiếu, độ tách lớp và xuất GLB. Khi bật giấy mềm, giữ Shift và bấm để ghim hoặc thả đỉnh. Bản in và dữ liệu cắt luôn dùng kích thước thiết kế.</p>
   <h3>Cắt &amp; căn chỉnh</h3><p>Dùng Cắt thẳng (L) bằng cách kéo hoặc chọn hai điểm. Với L và P, có thể nhập tọa độ từng điểm theo mm. Với Cắt nối đoạn (P), nhấn Enter để cắt theo nét, kéo từng đỉnh để sửa, Backspace bỏ điểm cuối, bấm lại điểm đầu để chọn bỏ phần trong hay phần ngoài. Khi vết cắt chia giấy thành các mảnh rời, bạn chọn phần cần giữ hoặc tách thành hai bài riêng.</p>
-  <p>Với R, T, C: kéo để xem trước. Kéo tâm để di chuyển, kéo góc để đổi kích thước và kéo nút tròn để xoay. Giữ Shift để giữ tỷ lệ hoặc xoay theo bước 15°. Dùng phím mũi tên để dịch 1 mm, kèm Alt để dịch 0,1 mm. Bấm Cắt ngay hoặc nhấn Enter để xác nhận. Nút Chọn phần cần giữ cho phép giữ hình bên trong, khoét lỗ hoặc lưu cả hai phần. Vòng tròn nhỏ cho biết điểm đang bám (đỉnh, tâm, lưới). Giữ Shift để khóa góc theo bước 15°, giữ Alt để tạm ngừng bám điểm. Giữ nút chuột giữa và kéo để dịch bàn khi đang vẽ. Lề an toàn chỉ là đường tham chiếu, không chặn vết cắt.</p>
+  <p>Mở Công cụ nâng cao để vẽ đường cong, nét tự do và hình đặc biệt. Bật Đối xứng &amp; nhân bản để lặp vết cắt. Với R, T và C, kéo để xem trước. Kéo tâm để di chuyển, kéo góc để đổi kích thước và kéo nút tròn để xoay. Giữ Shift để giữ tỷ lệ hoặc xoay theo bước 15°. Dùng phím mũi tên để dịch 1 mm, kèm Alt để dịch 0,1 mm. Bấm Cắt ngay hoặc nhấn Enter để xác nhận. Nút Chọn phần cần giữ cho phép giữ hình bên trong, khoét lỗ hoặc lưu cả hai phần. Vòng tròn nhỏ cho biết điểm đang bám (đỉnh, tâm, lưới). Giữ Shift để khóa góc theo bước 15°, giữ Alt để tạm ngừng bám điểm. Giữ nút chuột giữa và kéo để dịch bàn khi đang vẽ. Lề an toàn chỉ là đường tham chiếu, không chặn vết cắt.</p>
   <h3>Lưu và học</h3><p>Hoàn tác / Làm lại di chuyển qua các bước. Chọn thẻ bước hoặc kéo thanh tua. Chế độ học khóa chỉnh sửa và mở rộng bàn giấy để bạn làm theo. Khi trải phẳng, bật Nếp gấp để thấy nếp núi (gạch chấm) và thung lũng (gạch đứt). Nút Lưu bài lưu cả các bước sau con trỏ. Chọn In bài để in hướng dẫn từng bước hoặc lưu thành PDF trong hộp thoại in.</p>
   <h3>Phím tắt</h3><ul class="shortcut-list"><li><kbd>F</kbd> <kbd>L</kbd> <kbd>P</kbd> <kbd>R</kbd> <kbd>T</kbd> <kbd>C</kbd> <kbd>M</kbd> <kbd>H</kbd> chọn công cụ</li><li><kbd>←</kbd> <kbd>→</kbd> bước trước / sau · <kbd>Space</kbd> phát</li><li><kbd>G</kbd> bật/tắt lưới · <kbd>N</kbd> bật/tắt nếp gấp</li><li><kbd>Enter</kbd> xác nhận cắt · <kbd>Esc</kbd> hủy thao tác</li><li><kbd>Ctrl</kbd>+<kbd>S</kbd> lưu bài</li></ul>
-  <h3>Giới hạn cần biết</h3><p>Đây là mô hình gấp phẳng 2D, chưa có vật lý 3D, va chạm, kiểm tra khả năng gấp thật. Lưu cục bộ không phải sao lưu cloud. Hãy xuất JSON định kỳ.</p>
+  <h3>Giới hạn cần biết</h3><p>Vùng đỏ khi gấp 3D cảnh báo hai mặt có thể xuyên nhau. Mô phỏng giấy mềm và cảnh báo va chạm là gần đúng. Ứng dụng chưa xác nhận mọi thiết kế đều gấp được bằng giấy thật. Bài được lưu trên trình duyệt này. Hãy xuất JSON định kỳ.</p>
 </div></dialog>
 <input type="file" id="json-file" accept=".json,application/json" hidden><input type="file" id="image-file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden>
 </body></html>
