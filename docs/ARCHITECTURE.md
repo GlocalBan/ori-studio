@@ -1,54 +1,27 @@
 # Architecture and engineering decisions
 
-## Chosen architecture
+## Runtime
 
-A browser-only application built with native ES modules, SVG and Canvas, with a small Node.js static server. There are no third-party runtime dependencies, remote fonts, tracking, external image requests or AI API calls. Business state stays in the browser. Static serving is not an application API.
+The Node server delivers a static application. Native ES modules manage the UI, the SVG workbench, IndexedDB, and a module worker. The service worker caches the shell, worker and bundled libraries. A 2D session can run without initializing WebGL. Opening 3D loads `scene.js` and its Three.js bundle. The checked-in bundles are built by `scripts/vendor.mjs` from the lockfile. License information lives in `THIRD_PARTY.txt`.
 
-The first product slice is **flat folding and cutting**, not unconstrained origami simulation. Native modules keep the first version easy to run and audit. An alternative for a larger team is React + TypeScript for the UI and a worker-owned geometry engine; that adds tooling but improves large UI refactors. The geometry and lesson command model are already separated so the UI can be replaced without rewriting the mathematical model.
+## Document and geometry
 
-## Data flow
+Each operation addresses millimetres on the sheet or a chosen face. `engine.js` validates commands and applies them to immutable material geometry. Every piece stores its original polygon and an affine matrix for the flat view. A spatial pose adds two basis vectors and an origin. The original coordinates survive folding, cutting, simulation and unfolding. Export uses them for full-size flat patterns.
 
-```text
-Pointer / numeric input / image planner
-                 |
-                 v
-Validated operation (fold | cut | unfold)
-                 |
-                 v
-Immutable geometry state -> editor SVG + product SVG
-                 |
-                 v
-Command timeline + cursor -> replay / teaching mode
-                 |
-                 v
-IndexedDB draft + lessons / portable versioned JSON
-```
+- Plain 180° folds use the original reflection path for compatibility with version 1 lessons.
+- `space.js` clips coplanar faces against the crease and links adjacent panels along shared material edges. A rigid rotation carries the moving assembly around the hinge. A connection that would tear the sheet is rejected. Each split generates face identifiers derived from the parent.
+- `contact.js` tests moving triangles against a tree of stationary bounding boxes. Samples along the rotation are at most 2° apart. Six bisection steps refine the first detected crossing. Markers are advisory. The test can miss brief contacts and does not solve physical contact forces.
+- `profiles.js` projects eligible faces onto the working plane. Edge-on faces have no projected area. The front-layer option compares depth across the projected polygons. Polygon clipping produces the selected inside or outside material, then earcut triangulates it and inverse projection returns each vertex to sheet coordinates. `boundaries.js` removes interior edges when reconstructing contours.
+- `scene.js` draws the rigid assemblies with front and back surfaces, rims and shadows. During a fold preview it updates transforms and reuses meshes. Automatic quality targets frame intervals of 8.33 ms for orbiting and 16.67 ms for angle changes. It reduces resolution under load and restores detailed shading after input stops.
+- `cloth.js` drives an optional visual mesh with XPBD distance constraints, bending springs and a fixed 1/120 second step. Pinning and deformation never update lesson coordinates. Simulation starts from the current design when a step changes.
 
-`geometry.js` has no DOM or storage imports. `engine.js` consumes plain data and does not mutate prior snapshots. `planner.js` creates the same operations as manual editing. `view.js` renders validated numeric geometry. `app.js` owns interaction and asynchronous lifecycle management. `storage.js` resolves writes only on transaction completion.
+## Responsiveness
 
-## Geometry invariant
-
-A material piece stores an original-sheet polygon and an invertible affine matrix:
-
-```js
-{
-  polygon: [[x0, y0], [x1, y1], [x2, y2]],
-  matrix: [a, b, c, d, tx, ty]
-}
-```
-
-Coordinates are millimetres, with x rightwards and y downwards. The working position of each vertex is `(a*x + c*y + tx, b*x + d*y + ty)`.
-
-1. **Fold:** clip every world-space convex piece against the crease line. Keep the stationary side. Reflect the moving side by 180-degree flat folding; compose the reflection with its existing matrix. Move the reflected group above or below the stationary group according to valley/mountain intent. This is only a display-stack approximation.
-2. **Cut:** subtract a convex cutter from every material piece in world space. Decompose the remainder into convex pieces and inverse-transform those pieces to their original sheet coordinates. Each overlapping layer is cut, not just the visible top layer.
-3. **Unfold:** set each surviving piece's transform to identity. Missing original material stays missing.
-4. **Preview:** render original polygons for an unfolded product or transformed polygons for the current folded product.
-
-Convex subtraction visits each cutter edge, collecting the portion outside that edge and continuing with the inside portion. Cutters supplied by the UI are rectangles, triangles, or a 32-sided ellipse approximation. Imported JSON also permits validated convex polygons up to 64 vertices. Concave, self-intersecting and repeated-loop cutters are rejected.
-
-The epsilon is `1e-7` in the geometry layer; this is a floating-point model, not exact arithmetic. Tests check area conservation, inverse transforms and mirrored holes. Pieces preserve area through folds. Cuts strictly decrease area; cuts removing all material or touching no material are rejected.
+`tasks.js` sends compilation, cut previews, image processing and contact checks to a worker with a local fallback. Serial numbers prevent canceled cut results from updating the document. `cache.js` keeps a checkpoint every ten steps and a bounded cache of recent frames. A spatial hash speeds up snapping. SVG overlays update independently of the paper paths. Timeline and library thumbnails render as they approach the viewport.
 
 ## Command history and storage
+
+Version 2 adds step IDs, optional disabled steps, material settings, signed angles, working planes, target faces and cut profiles. Version 1 imports remain supported. Editing history compiles the proposed sequence before applying it. Restoring a library version clears the current save ID.
 
 A lesson contains `schemaVersion`, `title`, `paper`, `operations`, and `cursor`. The history stores commands rather than UI screenshots. The current geometry is derived by replay. Editing after an undo confirms before discarding the redo branch. Loading an invalid lesson compiles it before replacing the active document.
 
@@ -56,7 +29,9 @@ Saved library records have an independent UUID and timestamp. Imported JSON cann
 
 IndexedDB and cache storage are origin-scoped. Tabs do not collaboratively synchronize. Multiple tabs can overwrite the single current draft; library records use last successful writer. Conflict detection and multi-tab ownership are future work.
 
-## Image-to-lesson algorithm
+## Image-to-lesson algorithms
+
+`photo.js` and `trace.js` provide crop, rotation, foreground edits and vector tracing on a 320 × 320 working image. The vector path extracts contours and holes, simplifies paths, filters small features and reports fragile or detached regions. It emits cut profiles. A separate grid mode follows these steps.
 
 1. Decode a local PNG/JPEG/WebP/BMP, composite alpha against white and scale it into a 320px preview.
 2. Classify foreground by luminance threshold, with an optional inversion.
@@ -66,7 +41,7 @@ IndexedDB and cache storage are origin-scoped. Tabs do not collaboratively synch
 6. Merge background cells greedily into rectangles; emit one through-layer cut for each rectangle.
 7. Emit an unfold operation for the symmetric route. Replay through the same engine.
 
-The grid has 12, 16, 20 or 24 cells per side. The output matches the **normalized grid mask**, not the original image's fine detail. No similarity score or AI confidence is fabricated. Four-connected components warn about disconnected pieces in the raster result. Connectivity of general manually edited geometry is not validated. Internal holes can require a craft knife or punch; the sequence is not proven to be scissors-only or optimized for safe handling.
+The grid has 12, 16, 20 or 24 cells per side. The output matches the **normalized grid mask**, not the original image's fine detail. No similarity score or AI confidence is fabricated. Four-connected components warn about disconnected pieces in the raster result. Manual cut separation uses connected components on the original sheet. Internal holes can require a craft knife or punch; the sequence is not proven to be scissors-only or optimized for safe handling.
 
 ## Security and privacy
 
@@ -76,11 +51,9 @@ User titles and notes use textContent. Exported SVG contains generated paths and
 
 The static server defaults to loopback. It serves only known app files and flat `src/*.js` paths. It rejects mutation methods and provides CSP, MIME sniffing protection, a restrictive camera/microphone policy, and no-referrer. The bundled server is intended for local use, not direct Internet production hosting. Deployment needs HTTPS and an appropriate production static host/reverse proxy.
 
-## Limits and next scaling steps
+## Limits
 
-The engine is synchronous. Approximate cost grows with operations, material pieces, and cutter edges. Snapshot caching and SVG timeline thumbnails increase memory use as a lesson grows. The current limits are a guard, not a guarantee of responsiveness on every phone.
-
-Move compilation, image segmentation and planning into a Web Worker before raising limits. Add checkpointed replay instead of retaining every complete state, virtualize timeline thumbnails, and benchmark low-memory phones. For general 3D folding, introduce a crease/facet graph, constraint solver, collision handling and verified per-layer selections; adding Three.js rendering alone does not solve these problems.
+The complexity limits cover steps, polygons and accumulated vertices across replay. Expensive operations may still queue behind other worker tasks. Devices with constrained graphics memory can lower the 3D quality or use the SVG workbench. Very large PNG files need memory for the final surface even when individual tiles are rendered separately.
 
 ## Reference materials consulted
 

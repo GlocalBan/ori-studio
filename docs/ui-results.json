@@ -1,5 +1,5 @@
 {
-  "mode": "in-memory module injection; storage and camera are test doubles",
+  "mode": "isolated local routes with in-memory storage and simulated camera",
   "results": [
     {
       "name": "initial template renders both paper views and thirteen timeline states",
@@ -11,6 +11,10 @@
     },
     {
       "name": "enlarged preview and both region choices keep the cut pending",
+      "passed": true
+    },
+    {
+      "name": "Escape invalidates pending cut work before it can alter the timeline",
       "passed": true
     },
     {
