@@ -1,6 +1,6 @@
 {
   "name": "ori-studio",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "private": true,
   "type": "module",
   "description": "Local-first 2D and 3D paper folding, cutting and lesson studio",
@@ -11,9 +11,12 @@
     "dev": "node server.mjs",
     "start": "node server.mjs",
     "test": "node --test tests/*.test.mjs",
+    "benchmark:network": "node scripts/benchmark-network.mjs",
     "vendor": "node scripts/vendor.mjs"
   },
   "devDependencies": {
+    "@kninnug/constrainautor": "4.1.0",
+    "delaunator": "5.1.0",
     "earcut": "3.2.5",
     "esbuild": "0.28.2",
     "polygon-clipping": "0.15.7",

@@ -2,6 +2,7 @@ import {faceId,facePlane,normal,dot,point3,sub} from './space.js';
 import {applyMatrix,inverse,pathData,bounds,pointInConvex} from './geometry.js';
 import {faceContours,faceGroups} from './profiles.js';
 import {joints} from './joints.js';
+import {cutMarkup,cutPaths} from './cut-preview.js';
 
 const $=id=>document.getElementById(id);
 const indices=new WeakMap();
@@ -107,6 +108,7 @@ export function atlas(api){
     sync();
     let out='';
     const {hidden,plane,ids}=api.layers();
+    const cuts=loss.length&&$('map-cuts').checked?cutPaths(loss,current.pieces,true).filter(p=>!hidden.has(p.id)):[];
     if(spread){
       const svg=$('editor'),w=svg.clientWidth,h=svg.clientHeight;
       const pad=w>420?195:0,top=pad?30:90;
@@ -122,7 +124,8 @@ export function atlas(api){
         const x=cx+off-k*(area.x+area.width/2),y=cy-off-k*(area.y+area.height/2);
         const m=first.matrix,front=m[0]*m[3]-m[1]*m[2]>0;
         if(gap>=12||i===groups.length-1)labels.push(`<g transform="translate(${x+area.x*k-7*scale} ${y+(area.y+area.height)*k}) scale(${scale})" pointer-events="none"><circle r="9" fill="#164061" stroke="white"/><text fill="white" font-size="11" text-anchor="middle" y="4">${ids.indexOf(id)+1}</text></g>`);
-        return `<path d="${d}" data-layer="${id}" transform="translate(${x},${y}) scale(${k})" stroke="#133f62" stroke-width="1.6" vector-effect="non-scaling-stroke" fill="${front?'#fffdf3':'#cfe7fe'}" fill-opacity=".94"/>`;
+        const trace=cutMarkup('layer-'+i,cuts.filter(c=>c.id===id),scale/k);
+        return `<g transform="translate(${x},${y}) scale(${k})"><path d="${d}" data-layer="${id}" stroke="#133f62" stroke-width="1.6" vector-effect="non-scaling-stroke" fill="${front?'#fffdf3':'#cfe7fe'}" fill-opacity=".94"/>${trace}</g>`;
       });
       return paths.join('')+labels.join('');
     }
@@ -154,14 +157,7 @@ export function atlas(api){
         out+=`<g transform="translate(${x} ${y}) rotate(${theta}) scale(${scale})" pointer-events="none"><circle r="15" fill="#00695e" stroke="white" stroke-width="2"/><path d="M0 -9V9M-4 -5L0 -9L4 -5M-4 5L0 9L4 5" fill="none" stroke="white" stroke-width="2"/></g>`;
       }
     }
-    if(loss.length&&$('map-cuts').checked){
-      out+=`<defs><pattern id="waste-hatch" patternUnits="userSpaceOnUse" width="${scale*7}" height="${scale*7}" patternTransform="rotate(40)"><rect width="100%" height="100%" fill="#ff6884" fill-opacity=".2"/><path d="M0 0V${7*scale}" stroke="#b81849" stroke-width="${2.4*scale}"/></pattern></defs>`;
-      for(const {id,rings} of loss){
-        const g=groups.find(g=>g.id===id);
-        if(g)out+=`<path data-waste="${id}" d="${rings.map(r=>pathData(r.map(p=>applyMatrix(g.first.matrix,p)))).join('')}" fill-rule="evenodd" fill="url(#waste-hatch)" pointer-events="none"/>`;
-      }
-    }
-    return out;
+    return out+cutMarkup('board',cuts,scale);
   }
   return {overlay,inspect,resetSpread,loss(v){loss=v||[];},select(uid,mode,bad=''){sync();active=uid;picking=mode;blocker=bad;},
     get spread(){return spread;},get hidden(){return api.layers().hidden;}};

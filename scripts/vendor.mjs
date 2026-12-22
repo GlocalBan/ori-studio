@@ -1,6 +1,6 @@
 import {build} from 'esbuild';
 import {readFile,writeFile} from 'node:fs/promises';
-const packages=['three','polygon-clipping','earcut','splaytree','robust-predicates'];
+const packages=['three','polygon-clipping','earcut','splaytree','robust-predicates','delaunator','@kninnug/constrainautor'];
 const licenses=[];
 for(const name of packages) {
   const dir='node_modules/'+name+'/';
@@ -11,6 +11,7 @@ for(const name of packages) {
 }
 await writeFile('THIRD_PARTY.txt',licenses.join('\n\n')+'\n');
 for(const [name,contents] of Object.entries({
+  triangulate:"export {default as Delaunator} from 'delaunator';export {default as Constrainautor} from '@kninnug/constrainautor';",
   kernel:"export {default as boolean} from 'polygon-clipping';export {default as earcut} from 'earcut';",
   render:`export * from 'three';
     export {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';

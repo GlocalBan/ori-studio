@@ -1,7 +1,9 @@
 import {distance,pathData,bounds,ellipse,rect} from './geometry.js';
 import {smoothStroke,segmentDistance,bezier,pointerPath} from './drawing.js';
-import {inside,contains,surface,combine,sample} from './vector.js';
+import {inside,contains,surface,combine,sample,strokeStyle} from './vector.js';
 import {compute} from './tasks.js';
+import {brushControls,nibCursor} from './brush-controls.js';
+import {brushStrips,dynamic,flowProfile,roundedLine,sensor,validFlow} from './brush.js';
 
 const $=id=>document.getElementById(id);
 const value=k=>$('ink-'+k).value;
@@ -14,6 +16,16 @@ export function sketch(api){
   let mode='line',items=[],selected=new Set(),undo=[],redo=[],drawing=null;
   let graph=blank(),regions=[],hover=-1,chosen=new Set(),serial=0,busy=false,source,face,enabled=false;
   const picks=()=>[...selected].map(i=>items[i]).filter(Boolean);
+  const freehand=()=>mode==='pen'||mode==='solid';
+  const filling=()=>mode==='bold'||mode==='solid';
+  const validWidth=()=>$('ink-width').validity.valid&&$('ink-pitch').validity.valid;
+  const pen=brushControls($('ink-brush'),()=>{
+    roundPen();rebuild();
+  });
+  const fillOptions=()=>({kind:value('kind'),brush:pen.value,roundness:+value('round'),close:$('ink-autoclose').checked,holes:$('ink-holes').checked,
+    gap:Math.min(5,Math.max(0,+value('gap'))),selected:[...selected],pressure:$('ink-pressure').checked});
+  const currentStyle=()=>({width:+value('width'),pitch:+value('pitch'),cap:value('cap'),pattern:value('style'),
+    ...(mode==='solid'?{fill:fillOptions()}:{})});
   const lines=()=>items.map(s=>s.hidden?[]:path(s));
   function objects(){
     $('object-count').textContent='('+items.length+')';
@@ -51,6 +63,8 @@ export function sketch(api){
   function ui(){
     const count=graph.cells.length,area=surface(regions);
     $('ink-info').textContent=busy?'Đang tìm đường bao…':items.length+' nét · '+count+' vùng'+
+      (mode==='solid'&&area?(graph.stroke?(count?' · Vùng và nét':' · Theo đường vẽ'):' · Tô kín'):'')+
+      (graph.closures?.length?' · Khép tạm '+graph.closures.length+' nét':'')+
       (area?' · '+Number(area.toFixed(1))+' mm²':'')+
       (graph.bridges.length?' · '+graph.bridges.length+' khe gợi ý':'')+
       (graph.open.length?' · '+graph.open.length+' đầu hở':'')+
@@ -58,7 +72,19 @@ export function sketch(api){
     $('ink-apply').disabled=$('ink-go').disabled=busy||!regions.length;
     $('ink-close').disabled=!graph.bridges.length;
     $('ink-undo').disabled=!undo.length;$('ink-redo').disabled=!redo.length;
-    $('ink-widths').hidden=mode!=='bold';
+    $('ink-fill-options').hidden=mode!=='solid';
+    $('ink-fill-now').hidden=mode==='solid';
+    $('ink-holes').parentElement.hidden=$('ink-autoclose').parentElement.hidden=value('kind')==='stroke';
+    $('ink-round').parentElement.hidden=value('kind')!=='stroke';
+    $('ink-brush').hidden=value('kind')!=='stroke';
+    const custom=mode==='solid'&&value('kind')==='stroke'&&dynamic(pen.value);
+    $('ink-pressure').parentElement.hidden=$('ink-cap').parentElement.hidden=$('ink-style').parentElement.hidden=custom;
+    $('ink-pitch').parentElement.hidden=custom&&$('ink-pitch').validity.valid;
+    $('ink-size').parentElement.hidden=value('kind')==='auto'&&!graph.stroke;
+    if($('ink-width').validity.valid)$('ink-size').value=value('width');
+    $('ink-size-value').textContent=value('size').replace('.',',')+' mm';
+    $('ink-round-value').textContent=value('round')+'%';
+    if(!busy)$('ink-widths').hidden=mode!=='bold'&&!(mode==='solid'&&(graph.stroke||value('kind')!=='auto'||!regions.length||!validWidth()));
     $('ink-paint').hidden=!['paint','erase'].includes(value('action'));
     $('ink-percent').textContent=value('opacity')+'%';
     $('ink-bar').hidden=!enabled||!items.length;
@@ -74,23 +100,31 @@ export function sketch(api){
     busy=true;regions=[];hover=-1;chosen.clear();graph=blank();ui();changed();
     try{
       if(items.length>512||items.reduce((n,s)=>n+path(s).length,0)>12000)throw new Error('Bản nháp vượt 512 nét hoặc 12.000 điểm.');
-      const next=items.length?await compute('cells',{lines:lines(),gap:Math.min(5,Math.max(0,+value('gap')))}):blank();
-      if(token!==serial)return;
-      graph=next;
-      if(mode==='bold'&&items.length){
-        const group=selected.size?picks():items.filter(s=>!s.locked&&!s.hidden);
+      if(filling()&&items.length&&!validWidth()){
+        busy=false;ui();$('ink-info').textContent='Kiểm tra độ rộng và bước nét.';return;
+      }
+      if(filling()&&items.length){
+        const group=(selected.size?picks():items).filter(s=>!s.locked&&!s.hidden);
         const settings={width:+value('width'),cap:value('cap'),pitch:+value('pitch'),style:value('style')};
-        const result=await compute('ribbon',{lines:group.map(path),settings,pressures:group.map(s=>$('ink-pressure').checked?s.pressure:null)});
+        const data={lines:group.map(path),settings,flows:group.map(s=>s.flow),pressures:group.map(s=>$('ink-pressure').checked?s.pressure:null)};
+        const result=mode==='solid'?await compute('drawingFill',{...data,...fillOptions()}):await compute('ribbon',data);
         if(token!==serial)return;
-        regions=result;
+        if(mode==='solid'){graph=result;regions=result.regions;}
+        else regions=result;
+      }else if(items.length){
+        const next=await compute('cells',{lines:lines(),gap:fillOptions().gap});
+        if(token!==serial)return;
+        graph=next;
       }
     }catch(e){if(token===serial)api.error(e);}
     if(token===serial){busy=false;ui();api.refresh();}
   }
   function change(next){
+    const previous=filling();
+    if(next==='solid'&&mode!==next)roundPen();
     mode=next;drawing=null;hover=-1;chosen.clear();regions=[];
     if(mode==='edit')$('ink-ops').open=true;
-    if(mode==='bold'||busy)rebuild();else{ui();api.refresh();}
+    if(filling()||previous||busy)rebuild();else{ui();api.refresh();}
   }
   function nearest(p,r){
     let found=-1,vertex=-1;
@@ -137,20 +171,20 @@ export function sketch(api){
       drawing={a:p,b:p,before:structuredClone(items),found,vertex,multi,lasso:e.altKey?[p]:null};
       ui();api.overlay();return;
     }
-    drawing={a:p,b:p,k,points:[p],pressure:[e.pressure||.5],pen:e.pointerType==='pen'};
+    drawing={a:p,b:p,k,points:[p],samples:[sensor(e)],pressure:[e.pressure||.5],pen:e.pointerType==='pen'};
     api.overlay();
   }
   function draft(d){
     const {a,b}=d;
     if(mode==='curve')return {curve:true,points:pointerPath('bezier',a,b)};
-    if(mode==='pen')return line(d.points);
+    if(freehand())return line(d.points);
     if(mode==='oval'||mode==='box'){
       const r=mode==='box'?rect(...a,...b):ellipse(...a,...b,72);
       return line(close(r));
     }
     return line([a,b]);
   }
-  function move(p,e){
+  function move(p,e,finish=false){
     if(mode==='bucket'){
       const next=hit(p);
       if(next!==hover){hover=next;api.overlay();}
@@ -159,8 +193,11 @@ export function sketch(api){
     const d=drawing;
     if(!d)return;
     d.b=p;
-    if(mode==='pen'&&distance(d.points.at(-1),p)>.4*d.k&&d.points.length<8192){
-      d.points.push(p);d.pressure.push(Math.max(.1,e.pressure||d.pressure.at(-1)));
+    if(freehand()&&distance(d.points.at(-1),p)>(finish?1e-6:.35*d.k)){
+      if(d.points.length>=8192){
+        for(const key of ['points','samples','pressure'])d[key]=d[key].filter((_,i)=>i%2===0);
+      }
+      d.points.push(p);d.samples.push(sensor(e));d.pressure.push(Math.max(.1,e.pressure||d.pressure.at(-1)));
     }
     if(mode==='edit'){
       if(d.lasso)d.lasso.push(p);
@@ -177,7 +214,7 @@ export function sketch(api){
   function up(p,e){
     const d=drawing;
     if(!d)return;
-    move(p,e);drawing=null;
+    move(p,e,true);drawing=null;
     if(mode==='edit'){
       if(d.found<0){
         const r=d.lasso||rect(...d.a,...p);
@@ -190,8 +227,9 @@ export function sketch(api){
     }
     if(distance(d.a,p)<.01&&d.points.length<3){api.overlay();return;}
     const s=draft(d);
-    if(mode==='pen'){
-      s.points=smoothStroke(d.points,.6,d.k);
+    if(freehand()){
+      s.points=smoothStroke(d.points,60,d.k);
+      s.flow=flowProfile(d.points,d.samples,d.k);
       if(d.pen)s.pressure=s.points.map((_,i)=>d.pressure[Math.round(i*(d.pressure.length-1)/(s.points.length-1))]||.5);
     }
     if(s.points.length<2||!s.points.every(p=>p?.every(Number.isFinite)))return;
@@ -204,7 +242,7 @@ export function sketch(api){
     const box=bounds(l),cx=box.x+box.width/2,cy=box.y+box.height/2;
     const rest=items.filter((_,i)=>!selected.has(i));
     let add=[];
-    if(action==='copy')add=l.map(r=>line(r.map(p=>shift(p,4,4))));
+    if(action==='copy')add=chosen.map(s=>({...s,points:s.points.map(p=>shift(p,4,4))}));
     if(action==='transform'){
       const t=+value('angle')*Math.PI/180,k=+value('scale')/100;
       if(!(k>=.01&&k<=10))return;
@@ -216,7 +254,7 @@ export function sketch(api){
       const mid=r.length===2?r[0].map((v,j)=>(v+r[1][j])/2):r[i];
       add.push(line([...r.slice(0,i),mid]),line(r.length===2?[mid,r[1]]:r.slice(i)));
     }
-    if(action==='smooth')add=l.map(r=>line(smoothStroke(r,.85,.3)));
+    if(action==='smooth')add=l.map(r=>line(smoothStroke(r,85,.3)));
     if(action==='repeat'){
       if(l.length<2)return api.message('Chọn mẫu trước rồi giữ Shift để chọn đường dẫn.');
       const guide=l.pop(),count=Math.max(2,Math.min(64,Math.round(+value('copies'))));
@@ -232,8 +270,8 @@ export function sketch(api){
   function operation(){
     if(!regions.length||busy)return;
     const action=value('action'),sketch=items.map(path);
-    const layers=items.map(({name,hidden,locked})=>({name:name||'',hidden:!!hidden,locked:!!locked}));
-    const style=mode==='bold'?{width:+value('width'),pitch:+value('pitch'),cap:value('cap'),pattern:value('style')}:undefined;
+    const layers=items.map(({name,hidden,locked,flow})=>({name:name||'',hidden:!!hidden,locked:!!locked,flow}));
+    const style=filling()?currentStyle():undefined;
     const {plane,locked,ids,hidden}=api.layers();
     const base={regions,sketch,layers,style,...(plane?{plane}:{})};
     if(action==='paint'||action==='erase'){
@@ -260,6 +298,7 @@ export function sketch(api){
     to.push(items);items=from.pop();selected.clear();rebuild();
   }
   for(const b of document.querySelectorAll('[data-ink]'))b.onclick=()=>change(b.dataset.ink);
+  $('ink-fill-now').onclick=()=>change('solid');
   for(const b of document.querySelectorAll('[data-change]'))b.onclick=()=>edit(b.dataset.change);
   for(const b of document.querySelectorAll('[data-bool]'))b.onclick=()=>{
     try{
@@ -271,11 +310,13 @@ export function sketch(api){
   };
   for(const b of document.querySelectorAll('[data-pigment]')){
     b.style.backgroundColor=b.dataset.pigment;
-    b.onclick=()=>{$('ink-color').value=b.dataset.pigment;api.refresh();};
+    b.onclick=()=>{$('ink-color').value=b.dataset.pigment;changed();};
   }
   $('ink-panel').oninput=e=>{
-    if(['ink-gap','ink-cap','ink-style','ink-pitch','ink-width','ink-pressure'].includes(e.target.id))return rebuild();
-    ui();api.refresh();
+    if(e.target.id==='ink-size')$('ink-width').value=value('size');
+    if(e.target.id==='ink-kind'&&value('kind')==='stroke'&&dynamic(pen.value))roundPen();
+    if(['ink-gap','ink-cap','ink-style','ink-pitch','ink-width','ink-size','ink-round','ink-pressure','ink-kind','ink-autoclose','ink-holes'].includes(e.target.id))return rebuild();
+    ui();changed();
   };
   $('ink-lock').onclick=()=>{
     if(!selected.size)return api.message('Chọn nét cần khóa trước.');
@@ -287,14 +328,51 @@ export function sketch(api){
   $('ink-close').onclick=()=>{save();items.push(...graph.bridges.map(line));rebuild();};
   $('ink-undo').onclick=()=>history(true);$('ink-redo').onclick=()=>history(false);
   $('ink-pick').onclick=()=>change('bucket');$('ink-draw').onclick=()=>change('line');
-  function load(paths,layers=[],style){
+  function roundPen(){
+    $('ink-kind').value='stroke';
+    $('ink-cap').value='round';
+    $('ink-style').value='solid';
+    $('ink-pressure').checked=false;
+  }
+  function setStyle(style,offset=0){
+    for(const k of ['width','pitch','cap','pattern'])$('ink-'+(k==='pattern'?'style':k)).value=style[k];
+    const options=style.fill;
+    if(!options)return;
+    $('ink-pressure').checked=options.pressure;
+    $('ink-kind').value=options.kind;
+    pen.set(options.brush);
+    $('ink-round').value=options.roundness??0;
+    $('ink-holes').checked=options.holes;
+    $('ink-autoclose').checked=options.close;
+    $('ink-gap').value=options.gap;
+    selected=new Set(options.selected.map(i=>i+offset));
+  }
+  function canLoad(paths){
+    return paths.length+items.length<=512&&paths.reduce((n,l)=>n+l.length,0)+items.reduce((n,s)=>n+path(s).length,0)<=12000;
+  }
+  function load(paths,layers=[],style,quick){
     if(!paths?.length)return api.message('Bước này chưa có nét. Hãy vẽ một đường mới.');
-    save();items.push(...paths.map((r,i)=>({...layers[i],points:r})));selected.clear();mode=style?'bold':'bucket';
-    if(style)for(const [k,v] of Object.entries(style))$('ink-'+(k==='pattern'?'style':k)).value=v;
+    if(!canLoad(paths))return api.message('Bản nháp vượt 512 nét hoặc 12.000 điểm.');
+    const offset=items.length;
+    save();items.push(...paths.map((r,i)=>({...layers[i],points:r})));selected.clear();
+    mode=quick||style?.fill?'solid':style?'bold':'bucket';
+    if(style)setStyle(style,offset);
+    if(quick){
+      $('ink-action').value='paint';
+      if(quick.brush)pen.set(quick.brush);
+      roundPen();
+      if(quick.width&&quick.width>+value('width'))$('ink-width').value=quick.width;
+      face=quick.side;
+    }
+    if(offset&&mode==='solid'&&!selected.size)selected=new Set(paths.map((_,i)=>offset+i));
     rebuild();
   }
   $('ink-load').onclick=()=>{
     const op=api.current();
+    if(op?.style?.fill&&op.type==='paint'){
+      $('ink-color').value=op.color;$('ink-opacity').value=Math.round(op.opacity*100);
+      $('ink-side').value=op.side;
+    }
     load(op?.sketch||op?.regions?.flat().map(close)||(op?.polygon?[close(op.polygon)]:op?.points?[op.points]:null),op?.layers,op?.style);
   };
   function overlay(scale){
@@ -302,13 +380,23 @@ export function sketch(api){
     const color=['inside','split','cut'].includes(value('action'))?'#d9234e':value('action')==='paint'?value('color'):'#029b83';
     const shapes=mask.map(r=>`<path data-fill d="${r.map(pathData).join('')}" fill="${color}" fill-rule="evenodd" fill-opacity=".45" stroke="${color}" stroke-width="${1.5*scale}"/>`);
     const paths=lines();
-    if(drawing&&mode!=='edit')paths.push(path(draft(drawing)));
-    let out=shapes.join('');
+    if(drawing&&mode!=='edit')paths.push(mode==='solid'?smoothStroke(drawing.points,60,drawing.k):path(draft(drawing)));
+    let out=shapes.join(''),live;
     const dot=(p,c,r=4)=>`<circle cx="${p[0]}" cy="${p[1]}" r="${r*scale}" fill="${c}" stroke="white" stroke-width="${1.5*scale}"/>`;
     for(const [i,l] of paths.entries()){
       if(!l.length)continue;
-      if(mode==='bold'&&regions.length&&(!selected.size||selected.has(i)))continue;
+      if(filling()&&regions.length&&(!selected.size||selected.has(i))&&i<items.length&&!items[i].locked)continue;
       const d='M'+l.join('L');
+      if(i===items.length&&mode==='solid'&&value('kind')==='stroke'&&validWidth()){
+        if(value('style')==='solid'&&value('cap')==='round'){
+          const width=+value('width'),flow=flowProfile(drawing.points,drawing.samples,drawing.k);
+          live=brushStrips(roundedLine(l,width,+value('round')),width,pen.value,flow);
+          out+=`<path data-vector d="${live.flat().map(pathData).join('')}" fill="${color}" opacity=".8"/>`;
+          continue;
+        }
+        out+=`<path data-vector d="${d}" fill="none" stroke="${color}" stroke-opacity=".8" stroke-width="${value('width')}" stroke-linejoin="round" stroke-linecap="${value('cap')==='flat'?'butt':value('cap')}"/>`;
+        continue;
+      }
       out+=`<path d="${d}" stroke="white" fill="none" stroke-width="${4.6*scale}"/><path data-vector d="${d}" stroke="${items[i]?.locked?'#999daf':selected.has(i)?'#008676':'#153658'}" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke-width="${2*scale}"/>`;
       if(selected.has(i)&&mode==='edit'){
         const q=items[i].points;
@@ -317,19 +405,36 @@ export function sketch(api){
       }
     }
     if(mode==='edit'&&drawing?.found<0)out+=`<path d="${pathData(drawing.lasso||rect(...drawing.a,...drawing.b))}" stroke="#067bcb" stroke-width="${scale}" fill="#067bcb" fill-opacity=".12"/>`;
+    for(const [a,b] of graph.closures||[])out+=`<path data-closing d="M${a}L${b}" stroke="#8a4608" stroke-dasharray="5 3" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
     for(const [a,b] of graph.bridges)out+=`<path d="M${a}L${b}" stroke="#ed9500" stroke-width="${5*scale}"/>`+dot(a,'#f59200');
     for(const p of graph.open)out+=dot(p,'#ef8532',3.5);
-    api.ink(mode==='bold'&&regions.length?[]:paths.filter(l=>l.length),mask,color);
+    if(live)api.ink([],mask.concat(live),color);
+    else api.ink(filling()&&regions.length?paths.slice(items.length):paths.filter(l=>l.length),mask,color);
     return '<g pointer-events="none">'+out+'</g>';
   }
   function validate(data){
     let left=12000;
     if(!Array.isArray(data.items)||data.items.length>512||!data.items.every(s=>Array.isArray(s?.points)&&s.points.length>=2&&(!s.curve||s.points.length===4)&&(left-=s.points.length)>=0&&s.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(x=>Number.isFinite(x)&&Math.abs(x)<=5000))))throw new Error('Bản nháp không hợp lệ.');
     const mode=[...document.querySelectorAll('[data-ink]')].some(b=>b.dataset.ink===data.mode)?data.mode:'line';
-    return {mode,plane:typeof data.plane==='string'&&/^p[01]{0,200}$/.test(data.plane)?data.plane:'',
-      items:data.items.map(s=>({points:s.points,curve:!!s.curve,name:String(s.name||'').slice(0,40),hidden:!!s.hidden,locked:!!s.locked,pressure:Array.isArray(s.pressure)&&s.pressure.length===s.points.length&&s.pressure.every(p=>Number.isFinite(p)&&p>0&&p<=1)?s.pressure:undefined}))};
+    let fill;
+    if(mode==='solid'&&data.fill){
+      const {style,color,side,opacity,action,face}=data.fill;
+      if(!/^#[0-9a-f]{6}$/i.test(color)||!['visible','front','back','both'].includes(side)||!Number.isInteger(opacity)||opacity<1||opacity>100||
+        !['paint','erase','cut','inside','split','repair'].includes(action)||!style?.fill)throw new Error('Cài đặt tô màu không hợp lệ.');
+      fill={style:strokeStyle(style,data.items.length),color,side,opacity,action,face:['front','back'].includes(face)?face:null};
+    }
+    return {mode,fill,plane:typeof data.plane==='string'&&/^p[01]{0,200}$/.test(data.plane)?data.plane:'',
+      items:data.items.map(s=>({points:s.points,curve:!!s.curve,name:String(s.name||'').slice(0,40),hidden:!!s.hidden,locked:!!s.locked,
+        flow:validFlow(s.flow)?s.flow:undefined,pressure:Array.isArray(s.pressure)&&s.pressure.length===s.points.length&&s.pressure.every(p=>Number.isFinite(p)&&p>0&&p<=1)?s.pressure:undefined}))};
   }
-  return {down,move,up,overlay,apply,operation,load,reset,validate,
+  return {down,move,up,overlay,apply,operation,load,canLoad,reset,validate,
+    startBrush(){
+      $('ink-action').value='paint';
+      roundPen();change('solid');
+    },
+    cursor(p,pixel){
+      return mode==='solid'&&value('kind')==='stroke'&&validWidth()?nibCursor(p,+value('width'),pen.value,pixel):'';
+    },
     sync(on,state){
       if(source!==state){source=state;reset();}
       enabled=on;$('ink-panel').hidden=!on;document.body.classList.toggle('ink-mode',on);ui();
@@ -337,10 +442,29 @@ export function sketch(api){
     get preview(){return enabled&&regions.length>0&&!busy;},
     get pending(){return enabled&&(items.length>0||!!drawing);},
     get snap(){return ['line','box','oval','curve'].includes(mode);},
-    get data(){return items.length?{items,mode,plane:api.layers().plane}:null;},
-    restore(data){if(data?.items?.length){const valid=validate(data);items=valid.items;mode=valid.mode;rebuild();}},
-    cancel(){if(drawing?.before)items=drawing.before;drawing=null;hover=-1;chosen.clear();if(regions.length)change('line');else api.overlay();},
+    get sampling(){return drawing&&freehand();},
+    get data(){
+      if(!items.length)return null;
+      const draft={items,mode,plane:api.layers().plane};
+      if(mode==='solid'&&validWidth())
+        draft.fill={style:currentStyle(),color:value('color'),side:value('side'),opacity:+value('opacity'),action:value('action'),face};
+      return draft;
+    },
+    restore(data){
+      if(!data?.items?.length)return;
+      const valid=validate(data);items=valid.items;mode=valid.mode;
+      if(valid.fill){
+        setStyle(valid.fill.style);face=valid.fill.face;
+        for(const k of ['color','side','opacity','action'])$('ink-'+k).value=valid.fill[k];
+      }
+      rebuild();
+    },
+    cancel(){if(drawing?.before)items=drawing.before;drawing=null;hover=-1;chosen.clear();if(regions.length||busy)change('line');else api.overlay();},
     key(e){
+      if(mode==='solid'&&['[',']'].includes(e.key)){
+        $('ink-width').value=Math.max(.1,Math.min(50,Math.round((+value('width')+(e.key==='['?-.5:.5))*10)/10));
+        rebuild();return true;
+      }
       if(e.key==='Enter'){apply();return true;}
       if(!undo.length&&!redo.length&&!items.length)return false;
       if(e.key==='Delete'||e.key==='Backspace'){if(selected.size)edit('remove');else history(true);return true;}

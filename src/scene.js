@@ -1,6 +1,10 @@
 import {sceneOverlay} from './scene-overlay.js';
+import {networkMesh} from './network-mesh.js';
+import {verticesAt} from './network.js';
+import {worldOnTriangle} from './surface-cut.js';
+import {compute} from './tasks.js';
 import {applyMatrix} from './geometry.js';
-import {prepareTurn,joints} from './joints.js';
+import {prepareTurn,joints,pleatMotion} from './joints.js';
 import * as T from './vendor-render.js';
 import {pose,point3,normal,turn,signedAngle,hinge} from './space.js';
 import {faceGroups,faceContours,triangles} from './profiles.js';
@@ -154,13 +158,13 @@ function makeMesh(group,paper,settings,map,maps) {
   body.matrixAutoUpdate=false;
   return {body,piece:group.first,frame:pose(group.first),paths,linesAtFold};
 }
-function softSurface(groups,settings,paper,table,detail,maps) {
+function softSurface(groups,settings,paper,table,detail,maps,net) {
   const points=[],keys=new Map(),indices=[],coords=[];
   function vertex(p,xy) {
     const key=xy.map(n=>n.toFixed(5)).join('/');
     if(keys.has(key))return keys.get(key);
     const id=points.length;
-    points.push(xyz(point3(p,xy)).toArray());coords.push(xy);keys.set(key,id);return id;
+    points.push(xyz(net?worldOnTriangle(net,p,xy):point3(p,xy)).toArray());coords.push(xy);keys.set(key,id);return id;
   }
   function split(p,[a,b,c],level) {
     if(!level){indices.push([vertex(p,a),vertex(p,c),vertex(p,b)]);return;}
@@ -168,9 +172,10 @@ function softSurface(groups,settings,paper,table,detail,maps) {
     const d=mid(a,b),e=mid(b,c),f=mid(c,a);
     for(const t of [[a,d,f],[d,b,e],[f,e,c],[d,e,f]])split(p,t,level-1);
   }
-  const count=groups.reduce((s,g)=>s+g.parts.reduce((n,p)=>n+p.polygon.length-2,0),0);
+  const count=net?.tris.length??groups.reduce((s,g)=>s+g.parts.reduce((n,p)=>n+p.polygon.length-2,0),0);
   const depth=Math.max(0,Math.min(5,Math.floor(Math.log(detail/count)/Math.log(4))));
-  for(const g of groups)for(const p of g.parts)for(let i=2;i<p.polygon.length;i++)
+  if(net)net.tris.forEach((t,i)=>split(i,t.map(k=>net.uv[k]),depth));
+  else for(const g of groups)for(const p of g.parts)for(let i=2;i<p.polygon.length;i++)
     split(p,[p.polygon[0],p.polygon[i-1],p.polygon[i]],depth);
   const sim=cloth(points,indices,settings,table);
   const geometry=new T.BufferGeometry();
@@ -187,7 +192,12 @@ function softSurface(groups,settings,paper,table,detail,maps) {
     if(coords[i][0]+coords[i][1]<coords[corners[0]][0]+coords[corners[0]][1])corners[0]=i;
     if(coords[i][1]-coords[i][0]<coords[corners[1]][1]-coords[corners[1]][0])corners[1]=i;
   }
-  for(const i of corners)sim.pin(i,points[i]);
+  if(net?.pins.length){
+    for(const pin of net.pins)for(const i of verticesAt(net,pin.at,pin.kind)){
+      const j=keys.get(net.uv[i].map(n=>n.toFixed(5)).join('/'));
+      if(j!==undefined)sim.pin(j,points[j]);
+    }
+  }else for(const i of corners)sim.pin(i,points[i]);
   return {sim,mesh,geometry};
 }
 
@@ -197,8 +207,8 @@ export function createScene(host,events) {
   canvas.setAttribute('aria-label','Mô hình giấy 3D');canvas.tabIndex=0;
   host.prepend(canvas);
   const overlay=sceneOverlay(host.querySelector('#scene-ink'),canvas);
-  let maps,xray=false;
-  let mode='orbit',activeJoint='',hover='',panKey=false,inkPlane='',hitMeshes=[],ridges=[];
+  let maps,xray=false,surface=null;
+  let mode='orbit',activeJoint='',hover='',panKey=false,inkPlane='',hitMeshes=[],ridges=[],creaseLights=[],showRims=false;
   const folds=new T.Group();
   const scene=new T.Scene(),model=new T.Group(),marks=new T.Group(),clashes=new T.Group(),map=fibre();
   const key=new T.DirectionalLight(0xfff1df,2.5),fill=new T.HemisphereLight(0xf6faff,0xd1ddeb,1.1);
@@ -286,18 +296,22 @@ export function createScene(host,events) {
     const tan=Math.tan(perspective.fov*Math.PI/360);
     let reach=size*.35,halfHeight=size*.05;
     const point=new T.Vector3();
-    for(const entry of entries)for(const poly of entry.paths)for(const ring of poly)for(const p of ring){
-      point.set(p[0],-p[1],0).applyMatrix4(entry.body.matrix).sub(center);
+    function include(point){
+      point.sub(center);
       const extent=Math.max(Math.abs(point.dot(horizontal))/aspect,Math.abs(point.dot(vertical)));
       halfHeight=Math.max(halfHeight,extent);
       reach=Math.max(reach,point.dot(direction)+extent*1.24/tan);
     }
+    if(surface)for(const p of surface.net.xyz)include(point.set(p[0],-p[1],p[2]));
+    for(const entry of entries)for(const poly of entry.paths)for(const ring of poly)for(const p of ring)
+      include(point.set(p[0],-p[1],0).applyMatrix4(entry.body.matrix));
     if(camera===ortho)camera.zoom=ortho.top/(halfHeight*1.24);
     camera.position.copy(center).addScaledVector(direction,camera===ortho?size*2:reach);
     camera.lookAt(center);camera.updateProjectionMatrix();controls.update();schedule();
   }
   function layout() {
     hitMeshes=[];
+    if(surface){surface.xray(xray);schedule();return;}
     const dir=entries.length?xyz(normal(...entries[0].frame)):new T.Vector3(0,0,1);
     if(dir.z<0)dir.negate();
     for(const [i,entry] of entries.entries()) {
@@ -319,17 +333,19 @@ export function createScene(host,events) {
         m.transparent=m.opacity<1;m.depthWrite=!m.transparent;
       }
     }
-    for(const {ridge,entry} of ridges){
-      ridge.visible=entry.body.visible&&!gap;
+    for(const {ridge,entry,light} of ridges){
+      ridge.visible=entry.body.visible&&!gap&&!!light.angle;
       ridge.matrix.copy(entry.body.matrix);ridge.matrixWorldNeedsUpdate=true;
     }
     schedule();
   }
   function roundedEdges(){
-    dispose(folds);ridges=[];
+    dispose(folds);ridges=[];creaseLights=[];
     const index=new Map(entries.map(e=>[e.body.name,e]));
     const seen=new Map();
     for(const j of joints(state)){
+      const light={uid:j.uid,angle:j.angle,lines:[]};
+      creaseLights.push(light);
       for(const {p,q,a,b} of j.segments){
         for(const side of [p,q]){
           const e=index.get(side.face);
@@ -338,11 +354,11 @@ export function createScene(host,events) {
           const used=seen.get(e);
           if(used.has(j.uid)||used.size>=4)continue;
           const len=Math.hypot(b[0]-a[0],b[1]-a[1]),dx=(b[0]-a[0])/len,dy=(b[1]-a[1])/len;
-          e.linesAtFold[used.size].set(dy,-dx,b[1]*dx-b[0]*dy,Math.sin(j.angle*Math.PI/360));
+          light.lines.push(e.linesAtFold[used.size].set(dy,-dx,b[1]*dx-b[0]*dy,Math.sin(j.angle*Math.PI/360)));
           used.add(j.uid);
         }
         const entry=index.get(p.face);
-        if(!entry||!j.angle)continue;
+        if(!entry)continue;
         const u=V(...a,0),v=V(...b,0),delta=v.clone().sub(u);
         const radius=Math.min(.48,settings.thickness*.65+size*.00065);
         const edge=new T.Mesh(new T.CylinderGeometry(radius,radius,delta.length(),8),
@@ -350,7 +366,7 @@ export function createScene(host,events) {
         edge.position.copy(u).lerp(v,.5);
         edge.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),delta.normalize());
         const ridge=new T.Group();ridge.matrixAutoUpdate=false;ridge.add(edge);
-        folds.add(ridge);ridges.push({ridge,entry});
+        folds.add(ridge);ridges.push({ridge,entry,light});
       }
     }
   }
@@ -365,6 +381,17 @@ export function createScene(host,events) {
     contact.position.set(center.x,center.y,bounds.min.z-.48);
     ctx.clearRect(0,0,512,512);
     const point=new T.Vector3();
+    if(surface){
+      const shape=new Path2D(),kScale=k;
+      for(const tri of surface.net.tris){
+        for(const [k,i] of tri.entries()){
+          const [x,y]=surface.net.xyz[i];
+          shape[k?'lineTo':'moveTo'](256+(x-center.x)*kScale,256+(-y-center.y)*kScale);
+        }
+        shape.closePath();
+      }
+      ctx.filter='blur(14px)';ctx.globalAlpha=.38;ctx.fill(shape);
+    }
     for(const entry of entries){
       if(!entry.body.visible)continue;
       const silhouette=new Path2D(),base=new Path2D();
@@ -387,9 +414,20 @@ export function createScene(host,events) {
     ctx.globalAlpha=1;ctx.filter='none';
     shadowMap.needsUpdate=true;staleShadow=false;
   }
-  function frameModel(reset) {
-    model.updateMatrixWorld(true);
-    const b=new T.Box3().setFromObject(model,true);
+  function frameModel(reset,preview=false) {
+    // During a drag, bound the paper from its outlines. The surface, side
+    // walls and line meshes repeat the same vertices many times.
+    const b=new T.Box3();
+    if(preview){
+      const point=new T.Vector3();
+      if(surface)for(const [x,y,z] of surface.net.xyz)b.expandByPoint(point.set(x,-y,z));
+      for(const {body,paths} of entries)for(const poly of paths)for(const ring of poly)for(const p of ring)
+        b.expandByPoint(point.set(p[0],-p[1],0).applyMatrix4(body.matrix));
+      b.expandByScalar(settings.thickness/2);
+    }else{
+      model.updateMatrixWorld(true);
+      b.setFromObject(model,true);
+    }
     if(b.isEmpty())return;
     const next=b.getCenter(new T.Vector3()),span=b.getSize(new T.Vector3());
     size=Math.max(30,span.x,span.y,span.z);
@@ -410,12 +448,26 @@ export function createScene(host,events) {
   }
   function set(snapshot,options,reset=true) {
     animation++;stopSoft();dispose(marks);dispose(clashes);dispose(model);
+    surface=null;
     state=snapshot;settings=options;warning=[];
     if(maps)for(const t of Object.values(maps))t.dispose();
     maps=paintMaps(state);
-    entries=faceGroups(snapshot.pieces).map(g=>makeMesh(g,state.paper,settings,map,maps));
+    entries=snapshot.net?[]:faceGroups(snapshot.pieces).map(g=>makeMesh(g,state.paper,settings,map,maps));
+    if(snapshot.net){
+      surface=networkMesh(state.paper,settings,maps,map);
+      surface.update(snapshot.net);model.add(surface.body);
+    }
     for(const e of entries)model.add(e.body);
     overlay.waste([]);hover='';roundedEdges();layout();frameModel(reset);
+  }
+  function previewNetwork(net,options){
+    if(!surface){
+      dispose(model);dispose(folds);dispose(clashes);dispose(marks);entries=[];ridges=[];creaseLights=[];
+      surface=networkMesh(state.paper,settings,maps,map);model.add(surface.body);
+    }
+    animation++;
+    surface.update(net,options);
+    layout();interact('edit');frameModel(false,true);
   }
   function folding(before,op,reset=false) {
     const assembly=hinge(before,op);
@@ -427,18 +479,58 @@ export function createScene(host,events) {
   }
   function rotateJoint(rotation,n){
     staleShadow=true;
+    for(const light of creaseLights){
+      const angle=rotation.angles?.get(light.uid)??(rotation.joint?.uid===light.uid?n:light.angle);
+      if(light.angle===angle)continue;
+      light.angle=angle;
+      for(const line of light.lines)line.w=Math.sin(angle*Math.PI/360);
+    }
     for(const e of entries)e.frame=rotation.frame(e.piece,n);
     layout();interact('edit');
   }
-  function restore(){
+  function showPleat(sample){
+    // Keep the paper meshes and painted textures resident while scrubbing.
+    // The floor must follow folds that extend below the old silhouette.
+    rotateJoint(sample);
+    frameModel(false,true);
+  }
+  function restore(reframe=false){
     animation++;
     staleShadow=true;
+    for(const [i,j] of joints(state).entries()){
+      const light=creaseLights[i];
+      light.angle=j.angle;
+      for(const line of light.lines)line.w=Math.sin(j.angle*Math.PI/360);
+    }
     for(const e of entries)e.frame=pose(e.piece);
     layout();
+    if(reframe)frameModel(false);
   }
   function animate(before,op,after,reverse) {
     let update;
-    if(op.type==='refold'){
+    if(op.type==='foldGroup'){
+      const id=++animation,start=performance.now(),opts=surface.options;
+      async function step(now){
+        if(!active||id!==animation)return;
+        const t=Math.max(0,Math.min(1,(now-start)/900)),u=t*t*(3-2*t);
+        if(t===1){surface.update(after.net,opts);layout();frameModel(false);return;}
+        const changes=op.changes.map(c=>{
+          const a=before.net.lines.find(l=>l.id===c.id).angle;
+          return {...c,angle:a+(c.angle-a)*(reverse?1-u:u)};
+        });
+        try{
+          const net=await compute('network',{state:before,op:{...op,changes},fast:true},id);
+          if(!active||id!==animation)return;
+          surface.update(net,opts);layout();interact('edit');frameModel(false,true);
+          requestAnimationFrame(step);
+        }catch{if(id===animation)set(after,settings,false);}
+      }
+      requestAnimationFrame(step);return;
+    }
+    if(op.type==='pleat'){
+      const motion=pleatMotion(before);
+      update=t=>showPleat(motion.at(op.percent,t));
+    }else if(op.type==='refold'){
       const rotation=prepareTurn(before,op.foldUid);
       set(before,settings,false);
       update=t=>rotateJoint(rotation,rotation.joint.angle+(op.angle-rotation.joint.angle)*t);
@@ -478,7 +570,7 @@ export function createScene(host,events) {
     if(measure){query=gl.createQuery();queryTime=now;gl.beginQuery(timer.TIME_ELAPSED_EXT,query);}
     renderer.render(scene,camera);
     if(measure)gl.endQuery(timer.TIME_ELAPSED_EXT);
-    overlay.paint(camera,entries,state,soft?'soft':mode,selected,hover,activeJoint,events.angle());
+    overlay.paint(camera,entries,state,soft?'soft':mode,selected,hover,activeJoint,events.angle(),surface&&!soft?surface.handle(camera,canvas):'',showRims);
     if(dt>0&&dt<200)samples.push(dt);
     if(samples.length>100)samples.shift();
     if(samples.length&&now-displayed>350){
@@ -489,7 +581,7 @@ export function createScene(host,events) {
       }
       const mem=performance.memory?.usedJSHeapSize;
       events.stats({gpu,frames:renderer.info.render.frame,fps:Math.round(1000/avg)||0,p95:Math.round([...samples].sort((a,b)=>a-b)[Math.floor(samples.length*.95)]||0),
-        triangles:renderer.info.render.triangles,faces:entries.length,mb:mem?Math.round(mem/1048576):0});
+        triangles:renderer.info.render.triangles,faces:surface?.net.faces.length??entries.length,mb:mem?Math.round(mem/1048576):0});
       displayed=now;
     }
   }
@@ -530,7 +622,7 @@ export function createScene(host,events) {
       if(type==='up'&&Math.hypot(start[0]-point[0],start[1]-point[1])>scale*6)events.crease(start,point);
       return;
     }
-    const samples=(e.getCoalescedEvents?.()||[]).map(read).filter(Boolean);
+    const samples=(e.getCoalescedEvents?.()||[]).map(event=>({point:read(event),event})).filter(s=>s.point);
     drag.pen.last=point;
     events.draw(type,e,point,samples,scale,drag.side);
   }
@@ -550,7 +642,7 @@ export function createScene(host,events) {
   window.addEventListener('keyup',e=>{if(e.code==='Space')endPan();});
   window.addEventListener('blur',endPan);
   canvas.addEventListener('dblclick',e=>{
-    if(mode==='draw'||soft||events.pending())return;
+    if(surface||mode==='draw'||soft||events.pending())return;
     const hitInfo=hit(e);if(!hitInfo)return;
     const entry=entries.find(o=>o.body.name===hitInfo.object.userData.face);
     const n=xyz(normal(...entry.frame));
@@ -560,9 +652,25 @@ export function createScene(host,events) {
     camera.position.add(centerFace.clone().sub(controls.target));controls.target.copy(centerFace);controls.update();schedule();
   });
   canvas.addEventListener('pointerleave',()=>{hover='';layout();});
+  let pickLayer=0,priorPick;
+  function networkPointer(type,e){
+    aim(e);
+    if(type==='down'){
+      const repeat=priorPick&&Math.hypot(e.clientX-priorPick[0],e.clientY-priorPick[1])<7;
+      pickLayer=e.altKey?(repeat?pickLayer+1:1):0;
+      priorPick=[e.clientX,e.clientY];
+    }
+    const {origin,direction}=ray.ray;
+    const point=v=>[v.x,-v.y,v.z];
+    return events.network(type,e,surface.hit(ray,pickLayer),{origin:point(origin),direction:point(direction)});
+  }
   canvas.addEventListener('pointerdown',e=>{
     down=[e.clientX,e.clientY];interact();
     if(e.button!==0||panKey||!e.isPrimary)return;
+    if(surface&&!soft){
+      if(networkPointer('down',e)){capture(e);drag={network:true};}
+      down=null;return;
+    }
     const h=hit(e);
     if(!soft&&mode==='joint'){
       const uid=overlay.pick(e);
@@ -603,6 +711,7 @@ export function createScene(host,events) {
   },true);
   canvas.addEventListener('pointermove',e=>{
     if(e.buttons)interact(drag?'edit':'rotate');
+    if(surface&&!soft){if(drag?.network)networkPointer('move',e);return;}
     if(!drag){
       if(!e.buttons&&!soft){
         const id=hit(e)?.object.userData.face||'';
@@ -627,11 +736,13 @@ export function createScene(host,events) {
     controls.enabled=true;drag=null;
   }
   canvas.addEventListener('pointercancel',e=>{
+    if(drag?.network)networkPointer('cancel',e);
     if(drag?.pen)drawInput('cancel',e);
     if(drag?.angle!==undefined)events.cancel();
     release();
   });
   canvas.addEventListener('pointerup',e=>{
+    if(drag?.network){networkPointer('up',e);return release();}
     if(drag?.pen){drawInput('up',e);return release();}
     if(drag?.select)release();
     if(drag||panKey||soft||!down||e.button!==0||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4)return release();
@@ -661,9 +772,13 @@ export function createScene(host,events) {
   });
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();events.lost();});
   return {
-    set,view,animate,folding,restore,rotateJoint,
+    set,view,animate,folding,restore,rotateJoint,previewNetwork,
+    pleat(sample){animation++;showPleat(sample);},
     ink(lines,id,mask,color){inkPlane=id;overlay.ink(lines,id,mask,color);schedule();},
-    waste(rings){overlay.waste(rings);schedule();},
+    waste(rings,traces){
+      if(surface)surface.options.traces=traces;
+      overlay.waste(rings);schedule();
+    },
     contacts(tris){
       dispose(clashes);
       if(tris.length) {
@@ -675,6 +790,7 @@ export function createScene(host,events) {
     },
     show(on){active=on;if(on){resize();schedule();}else{animation++;stopSoft();}},
     options(o) {
+      showRims=o.rims;
       mode=o.mode;activeJoint=o.joint;xray=o.xray;
       canvas.style.cursor=mode==='draw'?'crosshair':mode==='select'?'pointer':'grab';
       if(hidden.size!==o.hidden.size||[...hidden].some(id=>!o.hidden.has(id))||gap!==o.gap)staleShadow=true;
@@ -688,7 +804,7 @@ export function createScene(host,events) {
     soften(on,detail) {
       stopSoft();animation++;
       if(on) {
-        soft=softSurface(faceGroups(state.pieces),settings,state.paper,floor.position.z-size*.26,detail,maps);
+        soft=softSurface(faceGroups(state.pieces),settings,state.paper,floor.position.z-size*.26,detail,maps,state.net);
         floor.position.z-=size*.26;
         model.visible=folds.visible=false;scene.add(soft.mesh);
       } else frameModel(false);
@@ -696,6 +812,7 @@ export function createScene(host,events) {
     },
     async glb() {
       const product=new T.Group();
+      if(surface)product.add(surface.export());
       product.scale.setScalar(.001);
       for(const entry of entries) if(entry.body.visible) {
         const group=entry.body.clone();
@@ -713,12 +830,14 @@ export function createScene(host,events) {
       const saved={selected,hover,warning,affected,gap,xray,axes:axes.visible};
       try {
         selected=hover='';warning=[];affected=[];gap=0;xray=false;
+        surface?.clean(true);
         axes.visible=marks.visible=clashes.visible=false;
         layout();renderer.render(scene,camera);
         // toBlob snapshots the drawing buffer before returning to the editor.
         return new Promise(resolve=>canvas.toBlob(resolve));
       } finally {
         ({selected,hover,warning,affected,gap,xray}=saved);
+        surface?.clean(false);
         axes.visible=saved.axes;marks.visible=clashes.visible=true;
         layout();
       }

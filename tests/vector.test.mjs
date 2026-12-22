@@ -13,6 +13,58 @@ const lines=square.map((p,i)=>[p,square[(i+1)%4]]);
 const near=(a,b)=>assert.ok(Math.abs(a-b)<.001,a+' != '+b);
 const paint=(regions,extra={})=>({type:'paint',color:'#197864',opacity:1,side:'visible',regions,...extra});
 const mask=[[square,inner]];
+test('one-click fill closes open strokes temporarily and preserves nested holes',()=>{
+  const fill=data=>runTask('drawingFill',data);
+  const open=[[0,0],[100,0],[50,60]];
+  const result=fill({lines:[open]});
+  near(surface(result.regions),3000);
+  assert.deepEqual(result.closures,[[open.at(-1),open[0]]]);
+  assert.equal(open.length,3);
+  assert.equal(fill({lines:[open],close:false}).stroke,true);
+  const tinyGap=[...open,[.1,.2]];
+  assert.equal(fill({lines:[tinyGap],close:false}).cells.length,0);
+  assert.equal(fill({lines:[tinyGap]}).cells.length,1);
+  const paths=[...lines,close(inner),close(rect(40,40,60,60))];
+  near(surface(fill({lines:paths}).regions),3200);
+  near(surface(fill({lines:paths,holes:false}).regions),6400);
+  near(surface(fill({lines:[close([[0,0],[100,100],[100,0],[0,100]])]}).regions),5000);
+});
+test('stroke fill supports isolated lines, closure, outlines and mixed drawings',()=>{
+  const fill=(lines,kind)=>runTask('drawingFill',{lines,kind,settings:{cap:'flat',width:4}});
+  const stroke=[[0,100],[100,100]];
+  near(surface(fill([stroke]).regions),400);
+  near(surface(fill([...lines,stroke]).regions),6800);
+  near(surface(fill([close(square)]).regions),6400);
+  assert.ok(surface(fill([close(square)],'both').regions)>6400);
+  assert.ok(!fill([close(square)],'stroke').regions.some(r=>inside(r,[50,50])));
+  const multi=fill([close(square),[[100,0],[110,10],[120,0]]]);
+  near(surface(multi.regions),6500);
+});
+test('round pen softens turns without closing open paths or punching holes at crossings',()=>{
+  const pen=(path,roundness)=>runTask('drawingFill',{kind:'stroke',roundness,lines:[path],settings:{width:6}}).regions;
+  const hit=(mask,p)=>mask.some(r=>inside(r,p));
+  const path=[[0,0],[100,0],[100,100]];
+  const rounded=pen(path,70);
+  assert.ok(hit(rounded,[-2,0])&&hit(rounded,[100,102]));
+  assert.ok(!hit(rounded,[-2.8,2.8])&&!hit(rounded,[80,20]));
+  assert.ok(hit(pen(path,0),[102,0])&&!hit(rounded,[102,0]));
+  const loop=pen(close(square),70);
+  assert.ok(!hit(loop,[50,50]));
+  for(const p of square)assert.ok(hit(loop,p));
+  assert.ok(hit(pen([[0,0],[100,100],[100,0],[0,100]],70),[50,50]));
+  assert.deepEqual(path,[[0,0],[100,0],[100,100]]);
+});
+test('saved fill settings preserve selection and reject invalid indices',()=>{
+  const fill={kind:'both',holes:true,close:true,selected:[0],gap:.5,pressure:true,roundness:70};
+  const style={width:2,pitch:6,cap:'round',pattern:'solid',fill};
+  const base=appendOperation({...flower,cursor:0},paint(mask,{style,sketch:[close(square)]}));
+  assert.deepEqual(validateLesson(base).operations[0].style,style);
+  base.operations[0].style.fill.roundness=101;
+  assert.throws(()=>validateLesson(base),/Độ bo/);
+  base.operations[0].style.fill.roundness=70;
+  base.operations[0].style.fill.selected=[1];
+  assert.throws(()=>validateLesson(base),/làm đầy/);
+});
 test('detect a face between four independent strokes and suggest small bridges',()=>{
   const a=lines.map(l=>l.map(p=>[...p]));
   assert.equal(regionsOf(a).cells.length,1);

@@ -5,6 +5,7 @@ import {creaseSegments,snapIndicator,dimensionBadge,operationOverlay,exportSVG,f
 import {applyMatrix} from '../src/geometry.js';
 import {transformBox} from '../src/handles.js';
 import {templates} from '../src/templates.js';
+import {cutEdges,cutMarkup,cutPaths} from '../src/cut-preview.js';
 
 const snapshots=ops=>ops.reduce((list,op)=>[...list,applyOperation(list.at(-1),op)],[initialState(DEFAULT_PAPER)]);
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,`${a} ~= ${b}`);
@@ -38,6 +39,30 @@ test('fold preview draws the landing ghost and a curved flip arrow',()=>{
   assert.match(svg,/<use href="#flap-.*transform="matrix/);
   assert.match(svg,/stroke-dasharray="3.5 2"/);
   assert.match(svg,/Q/);
+});
+
+test('existing cut rims follow the flap without marking hinges or original edges',()=>{
+  const fold={type:'fold',a:[100,0],b:[100,200],side:-1,kind:'valley'};
+  const sheet=initialState(DEFAULT_PAPER),folded=applyOperation(sheet,fold);
+  assert.deepEqual(cutEdges(folded),[]);
+  const cut=applyOperation(folded,{type:'cut',polygon:[[40,30],[65,30],[65,40],[40,40]]});
+  const edges=cutEdges(cut);
+  assert.equal(new Set(edges.map(e=>e.id)).size,2);
+  close(edges.reduce((n,{a,b})=>n+Math.hypot(b[0]-a[0],b[1]-a[1]),0),140);
+  const next={...fold,a:[50,0],b:[50,200]};
+  assert.match(operationOverlay(next,cut),/data-cut-rim/);
+  assert.doesNotMatch(operationOverlay(next,cut,{showCuts:false}),/data-cut-rim/);
+  assert.doesNotMatch(exportSVG(cut),/data-cut-rim|data-waste/);
+});
+
+test('cut overlay uses folded coordinates and a screen-space outline even on thin cuts',()=>{
+  const loss=[{id:'p1',rings:[[[180,20],[190,20],[190,20.1],[180,20.1]]]}];
+  const folded=cutPaths(loss,[{face:'p1',matrix:[-1,0,0,1,200,0]}],true);
+  assert.match(folded[0].d,/M20,20L10,20/);
+  assert.match(cutPaths(loss,[],false)[0].d,/M180,20/);
+  assert.match(cutMarkup('test',folded,.5),/vector-effect="non-scaling-stroke"/);
+  assert.match(cutMarkup('test',folded,.5),/cut-hatch-test/);
+  assert.doesNotMatch(cutMarkup('test',folded,.5,true),/pattern/);
 });
 
 test('the moving flap projects onto the crease halfway through a fold',()=>{

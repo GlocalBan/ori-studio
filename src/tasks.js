@@ -1,4 +1,4 @@
-import {regionsOf,ribbon,combine,narrowBridge} from './vector.js';
+import {regionsOf,ribbon,combine,narrowBridge,drawingFill} from './vector.js';
 import {faceGroups,faceContours} from './profiles.js';
 import {boolean as poly} from './vendor-kernel.js';
 import {processImage} from './trace.js';
@@ -6,10 +6,19 @@ import {sweep,collisions} from './contact.js';
 import {compileData} from './cache.js';
 import {connectedParts,applyOperation} from './engine.js';
 import {planSilhouette} from './planner.js';
+import {buildNetwork} from './network.js';
+import {surfaceMask,surfaceTraces,materialTraces} from './surface-cut.js';
 
 export function runTask(type,data) {
   switch(type) {
+    case 'network':return buildNetwork(data.state,data.op,data.fast);
+    case 'cutPose':return applyOperation(data.state,data.op).net;
+    case 'blade':{
+      const {hits,...mask}=surfaceMask(data);
+      return {...mask,traces:surfaceTraces(data.net,hits)};
+    }
     case 'cells':return regionsOf(data.lines,data.gap);
+    case 'drawingFill':return drawingFill(data);
     case 'ribbon':return combine(data.lines.map((l,i)=>ribbon(l,{...data.settings,pressure:data.pressures[i]})));
     case 'contact':return data.op?sweep(data.state,data.op):collisions(data.state);
     case 'compile': return compileData(data);
@@ -29,13 +38,14 @@ export function runTask(type,data) {
         for(const rings of removed)loss.push({id,rings});
       }
       const bridge=loss.length?narrowBridge(faceContours(snapshot.pieces)):null;
-      return {snapshot,parts,loss,bridge};
+      const traces=data.state.net?materialTraces(data.state.net,loss):undefined;
+      return {snapshot,parts,loss,bridge,traces};
     }
     default: throw new Error('Tác vụ không hỗ trợ.');
   }
 }
 
-let worker,serial=0;
+let worker,serial=0,previewSource;
 const pending=new Map();
 function start() {
   try {
@@ -46,7 +56,7 @@ function start() {
       if(task) error?task.reject(new Error(error)):task.resolve(value);
     };
     w.onerror=()=>{
-      w.terminate();worker=null;
+      w.terminate();worker=null;previewSource=undefined;
       for(const task of pending.values()) task.local();
       pending.clear();
     };
@@ -59,7 +69,18 @@ export function compute(type,data,version=0) {
     const local=()=>{try{resolve(runTask(type,data));}catch(e){reject(e);}};
     if(!worker)return local();
     const id=version+':'+(++serial);
-    pending.set(id,{resolve,reject,local});
-    try{worker.postMessage({type,data,id});}catch{pending.delete(id);local();}
+    try{
+      if(type==='network'){
+        // One worker handles messages in FIFO order. Only send the immutable
+        // source again when the editor or animation switches snapshots.
+        const {state,...request}=data;
+        pending.set(id,{resolve:value=>resolve({...state.net,...value}),reject,local});
+        worker.postMessage({type,id,data:previewSource===state?request:data});
+        previewSource=state;
+      }else{
+        pending.set(id,{resolve,reject,local});
+        worker.postMessage({type,data,id});
+      }
+    }catch{pending.delete(id);local();}
   });
 }

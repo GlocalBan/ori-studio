@@ -5,6 +5,8 @@ import {boundaries} from './boundaries.js';
 import {facePlane,projection,point3,sub,normal,dot,faceId,pose} from './space.js';
 import {pathData,rect,clipHalfPlane,ccw,cross,applyMatrix,inverse,reflection,distance} from './geometry.js';
 import {worldPolygon,worldBounds} from './engine.js';
+import {networkCreases} from './network.js';
+import {foldedRims} from './cut-preview.js';
 export const escapeHTML = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ICONS={
   bucket:'M3 12 12 3l9 9-9 9z M6 2l8 8 M3 12h18 M20 16q-4 6 0 6t0-6',
@@ -138,6 +140,7 @@ export function creaseSegments(operations,states,cursor=operations.length) {
   if(!cache){cache=new Map();creaseCache.set(states,cache);}
   for(let i=0;i<Math.min(cursor,operations.length);i++) {
     const op=operations[i];
+    if(op.type==='unfold'&&!op.disabled&&states[i]?.net)out.push(...networkCreases(states[i].net));
     if(op.type!=='fold'||op.disabled||!states[i]) continue;
     const cached=cache.get(i);
     if(cached&&cached.op===op){out.push(...cached.lines);continue;}
@@ -156,6 +159,7 @@ export function creaseSegments(operations,states,cursor=operations.length) {
     }
     cache.set(i,{op,lines:out.slice(start)});
   }
+  if(states[cursor]?.net)out.push(...networkCreases(states[cursor].net));
   return out;
 }
 function clipLineToConvex(poly,a,b,segment=false) {
@@ -358,7 +362,31 @@ export function stepDiagram(before,op) {
   const overlay=operationOverlay(op,before,{scale});
   return `<svg viewBox="${box.x} ${box.y} ${box.width} ${box.height}" aria-hidden="true">${paths(before,true)}${overlay}</svg>`;
 }
+export const projectNetworkPoint=([x,y,z])=>[x*.91-y*.41,x*.24+y*.53-z*.81];
+export function networkProjection(state){
+  const {xyz,uv,tris}=state.net;
+  const screen=xyz.map(projectNetworkPoint);
+  const pieces=tris.map((t,index)=>{
+    const [a,b,c]=t.map(i=>uv[i]),[p,q,r]=t.map(i=>screen[i]);
+    const basis=inverse([...sub(b,a),...sub(c,a),...a]);
+    const map=([x,y])=>[p[0]+x*(q[0]-p[0])+y*(r[0]-p[0]),p[1]+x*(q[1]-p[1])+y*(r[1]-p[1])];
+    const o=map(applyMatrix(basis,[0,0]));
+    const matrix=[...sub(map(applyMatrix(basis,[1,0])),o),...sub(map(applyMatrix(basis,[0,1])),o),...o];
+    const depth=t.reduce((sum,i)=>sum+dot(xyz[i],[.33,.74,.59]),0);
+    return {face:'tri'+index,matrix,polygon:[a,b,c],depth};
+  }).sort((a,b)=>a.depth-b.depth);
+  return {...state,pieces};
+}
 export function thumbnail(state,folded=true) {
+  if(folded&&state.net){
+    const view=networkProjection(state),box=fitBox(view);
+    const art=view.pieces.map(p=>{
+      const [a,b,c]=p.polygon.map(v=>applyMatrix(p.matrix,v));
+      const color=cross(a,b,c)>0?state.paper.front:state.paper.back;
+      return '<path d="'+pathData([a,b,c])+'" fill="'+color+'" stroke="#354859" stroke-opacity=".25" stroke-width=".5"/>';
+    }).join('');
+    return '<svg viewBox="'+[box.x,box.y,box.width,box.height].join(' ')+'" aria-hidden="true">'+art+'</svg>';
+  }
   if(folded&&state.pieces.some(p=>p.pose)) {
     const screen=([x,y,z])=>[x*.91-y*.41,x*.24+y*.53-z*.81];
     state={...state,pieces:state.pieces.map(piece=>{
@@ -397,8 +425,13 @@ export function inkOverlay(lines,width,pixel,active=false) {
     <path d="${path}" stroke="#b50946" stroke-width="${ink}"/>
     ${marker(points[0],4.5,'#142c4b')}${marker(points.at(-1),active?4:5,'#b50946')}</g>`;
 }
-export function operationOverlay(op,state,{draft=false,scale=.5}={}) {
+export function operationOverlay(op,state,{draft=false,scale=.5,showCuts=true}={}) {
   if(!op||op.disabled) return '';
+  if(op.type==='crease'||op.type==='foldGroup'){
+    const list=op.lines||state.net?.lines.filter(l=>op.changes.some(c=>c.id===l.id))||[];
+    return list.map(l=>'<path d="M'+l.a+'L'+l.b+'" stroke="'+(l.angle<0?'#8531bf':'#165dcc')+'" stroke-width="'+2*scale+'" stroke-dasharray="5 3"/>').join('');
+  }
+  if(op.type==='surfaceCut')return operationOverlay({...op,type:'profile'},state,{scale});
   if(['paint','repair'].includes(op.type))return op.regions.map(rings=>`<path d="${rings.map(pathData).join('')}" fill-rule="evenodd" fill="${op.color||'#00a384'}" fill-opacity=".45" stroke="#006d61" stroke-width="${1.6*scale}"/>`).join('');
   if(op.type==='profile')return op.regions.map(rings=>`<path d="${rings.map(pathData).join('')}" fill-rule="evenodd" fill="#c92353" fill-opacity=".2" stroke="#911b40" stroke-width="${1.5*scale}" stroke-dasharray="${5*scale} ${3*scale}"/>`).join('');
   if(op.type==='slit') return `<polyline points="${op.points.join(' ')}" fill="none" stroke="white" stroke-width="${Math.max(op.width??.6,2.6*scale)+3*scale}" stroke-linecap="square" stroke-linejoin="round"/>`+
@@ -426,6 +459,10 @@ export function operationOverlay(op,state,{draft=false,scale=.5}={}) {
           `<g id="${id}" clip-path="url(#${id}-clip)">${faces}</g></defs>`+
           `<use href="#${id}" transform="matrix(${r.join(' ')})" fill="#447fd8" fill-opacity=".16" stroke="#2258ab" stroke-width="${1.65*scale}" stroke-linejoin="round" stroke-dasharray="${5*scale} ${3*scale}"/>`+
           `<use href="#${id}" opacity=".32" fill="#009581"/>`;
+        if(showCuts){
+          const rims=foldedRims(state,state);
+          if(rims)out+=`<g transform="matrix(${r.join(' ')})" clip-path="url(#${id}-clip)">${rims}</g>`;
+        }
       }
     }
     const extra=Math.max(1000,4000*scale);

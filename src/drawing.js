@@ -101,14 +101,14 @@ export function simplify(points,tolerance=.2,limit=Infinity) {
 // Uniform arc-length samples make smoothing independent of event frequency.
 // Three passes of a moving average approximate a Gaussian. Reflect the curve
 // about its endpoints to keep the ink under the pen, even on short strokes.
-export function smoothStroke(points,strength,pixel) {
+export function smoothStroke(points,strength,pixel,loop=false) {
   if(points.length<3)return points.slice();
   const lengths=new Float64Array(points.length);
   for(let i=1;i<points.length;i++)lengths[i]=lengths[i-1]+distance(points[i-1],points[i]);
   const total=lengths.at(-1);
   if(total<1e-6)return [points[0]];
   const amount=Math.min(1,Math.max(0,strength/100));
-  const radius=Math.min(total/7,pixel*(2*amount+22*amount*amount));
+  const radius=Math.min(total/(loop?16:7),pixel*(2*amount+22*amount*amount));
   let line=points;
   if(radius>0) {
     const n=Math.min(4096,Math.max(2,Math.ceil(total/Math.max(pixel*.65,radius/9))));
@@ -124,10 +124,11 @@ export function smoothStroke(points,strength,pixel) {
     }
     const half=Math.round(radius*n/total);
     function pass(values){
-      const sample=i=>i<0?2*values[0]-values[-i]:i>n?2*values[n]-values[2*n-i]:values[i];
+      const sample=loop?i=>values[(i+n)%n]:
+        i=>i<0?2*values[0]-values[-i]:i>n?2*values[n]-values[2*n-i]:values[i];
       let sum=0;
       for(let k=-half;k<=half;k++)sum+=sample(k);
-      work[0]=values[0];work[n]=values[n];
+      work[0]=loop?sum/(half*2+1):values[0];work[n]=loop?work[0]:values[n];
       for(let i=1;i<n;i++){
         sum+=sample(i+half)-sample(i-half-1);
         work[i]=sum/(half*2+1);
@@ -161,13 +162,14 @@ export function stroke(points,width) {
 // Outline the pen as a continuous strip. Small turns share an offset
 // vertex, larger outside turns and endpoints have circular joins. Split
 // tight reversals into overlapping strips instead of leaving a miter spike.
-export function roundStroke(points,width) {
+export function roundStroke(points,width,radiusAt) {
   if(!(width>=.1&&width<=50))throw new Error('Độ rộng khe phải từ 0,1 đến 50 mm.');
   const line=points.filter((p,i)=>!i||distance(p,points[i-1])>1e-6);
   if(line.length<2)return [];
-  const radius=width/2,step=Math.min(Math.PI/6,2*Math.acos(1-Math.min(.01/radius,.1)));
+  const step=Math.min(Math.PI/6,2*Math.acos(1-Math.min(.02/width,.1)));
+  const size=radiusAt||(()=>width/2);
   const angle=(a,b)=>Math.atan2(b[1]-a[1],b[0]-a[0]);
-  const at=(p,a,r=radius)=>[p[0]+r*Math.cos(a),p[1]+r*Math.sin(a)];
+  const at=(p,a,r=size(p))=>[p[0]+r*Math.cos(a),p[1]+r*Math.sin(a)];
   function arc(dest,p,a,sweep){
     const n=Math.ceil(Math.abs(sweep)/step);
     for(let i=0;i<=n;i++)dest.push(at(p,a+sweep*i/n));
@@ -185,7 +187,7 @@ export function roundStroke(points,width) {
   for(let i=1;i<line.length-1;i++){
     const p=line[i],next=angle(p,line[i+1]);
     const turn=Math.atan2(Math.sin(next-direction),Math.cos(next-direction));
-    const offset=radius*Math.abs(Math.tan(turn/2));
+    const radius=size(p),offset=radius*Math.abs(Math.tan(turn/2));
     if(offset>.48*Math.min(distance(line[i-1],p),distance(p,line[i+1]))||Math.abs(turn)>Math.PI*.8){
       finish(p);start=p;first=next;
     }else{

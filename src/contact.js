@@ -67,6 +67,13 @@ export function collisions(state) {
   const tris=triangulate(state.pieces);
   return test(tris,tree([...tris]));
 }
+export function networkHits({tris,xyz}){
+  const mesh=tris.map((triangle,id)=>{
+    const v=triangle.map(i=>xyz[i]);
+    return {v,id,n:unit(normal(sub(v[1],v[0]),sub(v[2],v[0])))};
+  });
+  return test(mesh,tree([...mesh])).ids;
+}
 export function sweep(state,op) {
   if(op.type==='refold'){
     const turn=prepareTurn(state,op.foldUid),start=turn.joint.angle;

@@ -15,7 +15,7 @@ export function rememberFold(state,op,moving) {
   }
   const [dx,dy]=sub(op.b,op.a).map(Math.abs);
   return {uid:op.uid??'step-'+(state.step||0),step:(state.step||0)+1,side:op.side,
-    angle:signedAngle(op),direction:dx<dy*.009?'x':dy<dx*.009?'y':'diagonal',members};
+    angle:signedAngle(op),originalAngle:signedAngle(op),direction:dx<dy*.009?'x':dy<dx*.009?'y':'diagonal',members};
 }
 const EPS=1e-5;
 const cache=new WeakMap();
@@ -97,6 +97,70 @@ export function prepareTurn(state,uid){
 export function refold(state,op) {
   const rotation=prepareTurn(state,op.foldUid);
   const folds=state.folds.map(j=>j.uid===op.foldUid?{...j,angle:op.angle}:j);
+  return posedState(state,folds,p=>rotation.frame(p,op.angle));
+}
+
+// A pleat is a chain of parallel hinges. Each moving assembly must be
+// contained in its parent, or disjoint from it (two opposite flaps).
+// Rotate children first, so the parent's turn carries their axes with it.
+export function pleatMotion(state){
+  const list=joints(state);
+  if(list.length<2||list.length>23||list.some(j=>!j.segments.length))return null;
+  const first=list[0].segments[0],direction=unit(sub(first.b,first.a));
+  if(list.some(j=>j.segments.some(s=>Math.abs(cross([0,0],direction,unit(sub(s.b,s.a))))>EPS)))return null;
+  let turns;
+  try{
+    turns=list.map(j=>prepareTurn(state,j.uid)).sort((a,b)=>a.pivots.size-b.pivots.size);
+  }catch(error){
+    // A linked or bent axis can still be edited one hinge at a time.
+    if('blocker' in error)return null;
+    throw error;
+  }
+  const axis=turns[0].pivots.values().next().value.axis;
+  for(const [i,t] of turns.entries()){
+    const pivots=new Set(t.pivots.values());
+    if(pivots.size!==1||Math.hypot(...normal(axis,[...pivots][0].axis))>EPS)return null;
+    for(const parent of turns.slice(i+1)){
+      const overlap=[...t.pivots.keys()].filter(id=>parent.pivots.has(id)).length;
+      if(overlap && (overlap!==t.pivots.size||overlap===parent.pivots.size))return null;
+      // No child turn may move the parent's hinge or split its own hinge
+      // between moving and stationary parts of the parent.
+      if(parent.joint.segments.some(({p,q})=>t.pivots.has(faceId(p))||t.pivots.has(faceId(q))))return null;
+      if(t.joint.segments.some(({p,q})=>parent.pivots.has(faceId(p))!==parent.pivots.has(faceId(q))))return null;
+    }
+  }
+  const groups=faceGroups(state.pieces);
+  const paths=new Map(groups.map(g=>[g.id,turns.filter(t=>t.pivots.has(g.id))]));
+  const target=(j,percent)=>j.originalAngle*percent/100;
+  const matches=percent=>list.every(j=>Math.abs(j.angle-target(j,percent))<1e-8);
+  const sample=list.find(j=>j.originalAngle);
+  if(!sample)return null;
+  const ratio=100*sample.angle/sample.originalAngle;
+  const percent=ratio>=0&&ratio<=100&&matches(ratio)?ratio:null;
+  return {percent,matches,ids:list.map(j=>j.uid),
+    at(percent,progress=1){
+      const angles=new Map(list.map(j=>[j.uid,progress===1?target(j,percent):j.angle+(target(j,percent)-j.angle)*progress]));
+      const frames=new Map();
+      for(const g of groups){
+        let frame=pose(g.first);
+        for(const {joint,pivots} of paths.get(g.id)){
+          const {origin,axis}=pivots.get(g.id);
+          frame=turn(frame,origin,axis,(angles.get(joint.uid)-joint.angle)*joint.side*Math.PI/180);
+        }
+        frames.set(g.id,frame);
+      }
+      const frame=p=>frames.get(faceId(p));
+      return {frame,angles,snapshot:()=>posedState(state,state.folds.map(j=>({...j,angle:angles.get(j.uid)})),frame)};
+    }
+  };
+}
+export function adjustPleat(state,op){
+  const motion=pleatMotion(state);
+  if(!motion||op.foldUids.length!==motion.ids.length||motion.ids.some((id,i)=>op.foldUids[i]!==id))
+    throw new Error('Các nếp song song đã thay đổi. Hãy tạo lại bước gấp đồng thời.');
+  return motion.at(op.percent).snapshot();
+}
+function posedState(state,folds,frameFor){
   const groups=faceGroups(state.pieces);
   // Rebuild stack order from the active fold signs, preserving cut fragments.
   let ordered=groups;
@@ -107,7 +171,7 @@ export function refold(state,op) {
     ordered=j.angle<0?[...moving.reverse(),...fixed]:[...fixed,...moving.reverse()];
   }
   const pieces=ordered.flatMap(g=>{
-    const frame=rotation.frame(g.first,op.angle);
+    const frame=frameFor(g.first);
     const flat=frame.every(v=>Math.abs(v[2])<1e-7);
     return g.parts.map(p=>{
       const q={...p,pose:frame};

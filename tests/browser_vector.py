@@ -198,6 +198,87 @@ with sync_playwright() as pw:
         tab.close()
         print('PASS vector layer visibility, draft recovery and cross-tab save conflict')
 
+        new()
+        p.click('[data-tool=fold]')
+        if not p.locator('[data-tool=freehand]').is_visible():
+            p.click('#more-tools')
+        p.click('[data-tool=freehand]')
+        p.mouse.move(*xy(45,135))
+        p.mouse.down()
+        for q in [(45,90),(80,45),(125,55),(155,135)]:
+            p.mouse.move(*xy(*q),steps=9)
+        p.mouse.up()
+        p.fill('#free-width','3')
+        assert p.input_value('#slit-width')=='3'
+        p.click('#path-confirm [data-fill-drawing]')
+        p.wait_for_selector('#preview [data-paint]')
+        assert p.input_value('#ink-kind')=='stroke' and p.input_value('#ink-cap')=='round'
+        assert p.locator('#editor [data-closing]').count()==0
+        p.fill('#ink-size','9')
+        assert p.input_value('#ink-width')=='9'
+        p.fill('#ink-round','86')
+        p.wait_for_selector('#ink-go:enabled')
+        shot('round-stroke')
+        step(0)
+        p.select_option('#ink-kind','auto')
+        p.wait_for_selector('#editor [data-closing]',state='attached')
+        p.select_option('#ink-kind','stroke')
+        p.wait_for_selector('#editor [data-closing]',state='detached')
+        p.fill('#ink-width','4')
+        p.select_option('#ink-kind','both')
+        p.click('[data-pigment="#8549ac"]')
+        p.wait_for_selector('#preview [data-paint][fill="#8549ac"]')
+        shot('filled-drawing')
+        p.wait_for_timeout(500)
+        p.reload(wait_until='networkidle')
+        p.wait_for_selector('#editor [data-closing]',state='attached')
+        assert p.input_value('#ink-kind')=='both' and p.input_value('#ink-width')=='4'
+        assert p.input_value('#ink-round')=='86'
+        assert p.input_value('#ink-color')=='#8549ac'
+        p.click('#ink-go')
+        step(1)
+        assert '100' in p.inner_text('#area-label')
+        p.click('#file-btn')
+        doc=json.loads(download('#export-btn').read_bytes())
+        assert doc['operations'][0]['style']['fill']['kind']=='both'
+        assert doc['operations'][0]['type']=='paint'
+        p.click('#ink-load')
+        p.wait_for_selector('#editor [data-closing]',state='attached')
+        p.keyboard.press('Escape')
+        p.wait_for_selector('#editor [data-fill]',state='detached')
+        step(1)
+        print('PASS quick fill from freehand, temporary closure, color, style, draft reload and JSON')
+
+        new()
+        p.keyboard.press('b')
+        p.click('#ink-brush [data-brush=flat]')
+        p.click('#ink-brush summary')
+        p.fill('#ink-brush [data-setting=angle]','63')
+        p.fill('#ink-size','12')
+        p.mouse.move(*xy(32,122))
+        p.wait_for_selector('#editor [data-nib]',state='attached')
+        p.mouse.down()
+        for q in [(50,65),(78,48),(105,85),(120,132),(151,142),(171,96)]:
+            p.mouse.move(*xy(*q),steps=9)
+        p.wait_for_selector('#editor [data-vector][fill]:not([fill=none])',state='attached')
+        p.mouse.up()
+        p.wait_for_selector('#ink-go:enabled')
+        p.keyboard.press(']')
+        assert p.input_value('#ink-width')=='12.5'
+        p.wait_for_selector('#preview [data-paint]')
+        shot('brush-flat')
+        p.click('#ink-go')
+        step(1)
+        p.click('#file-btn')
+        doc=json.loads(download('#export-btn').read_bytes())
+        op=doc['operations'][0]
+        assert op['style']['fill']['brush']['angle']==63
+        assert len(op['layers'][0]['flow'])>2
+        p.click('#ink-load')
+        p.wait_for_selector('#ink-go:enabled')
+        assert p.input_value('#ink-brush [data-setting=angle]')=='63'
+        print('PASS brush shortcut, nib preview, angled stroke, speed profile and reloading')
+
         assert not errors,errors
     except Exception:
         print(errors,p.inner_text('#toast'))

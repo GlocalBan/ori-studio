@@ -1,8 +1,9 @@
-import {joints,prepareTurn} from './joints.js';
+import {joints,prepareTurn,pleatMotion} from './joints.js';
 import {area} from './geometry.js';
 import {compute} from './tasks.js';
 import {faceId,projected} from './space.js';
 import {params,material} from './cloth.js';
+import {networkEditor} from './network-editor.js';
 
 const $=id=>document.getElementById(id);
 const checked=id=>$(id).checked;
@@ -14,10 +15,28 @@ export function workbench(api) {
   let affected=[],warning=[],alert='',selected='',angleMode=false,angle,lastTime=0,showingDraft=false;
   const hidden=new Set(),locked=new Set(),included=new Set();
   let mode='orbit',current,choices=[],joint=null,turning=false,picking=false,rotation,angleTimer,creating=null;
+  let motion,level=null,playFrame=0,resumeTarget=null;
+  const network=networkEditor({...api,state:()=>current,show:(net,opts)=>scene.previewNetwork(net,opts),
+    async start(){
+      if(api.read().learning||api.pending())return api.error(new Error('Hoàn tất bản nháp trước khi mở mạng nếp.'));
+      if(current.folds?.length&&!await api.releaseFolds())return false;
+      if(turning||picking)cancelTurn();
+      api.prepareNet();
+      $('soft-mode').checked=false;
+      await toggle(true);
+      return enabled;
+    },
+    finish:async()=>{
+      if(current.net&&!await api.releaseFolds())return;
+      network.toggle(false);refresh(false);
+    },
+    restore:()=>{refresh(false);api.hint();}
+  });
   function settings() {
     const masked=checked('solo')&&selected?new Set(ids.filter(id=>id!==selected)):hidden;
     return {hidden:masked,xray:checked('xray'),selected,warning,affected,quality:value('quality'),bg:value('scene-bg'),ortho:checked('orthographic'),axes:checked('show-axes'),
-      gap:+value('layer-gap'),pick:value('pick-mode'),mode:creating?'orbit':mode,joint:joint?.uid};
+      gap:+value('layer-gap'),pick:value('pick-mode'),mode:creating||level!==null?'orbit':mode,joint:joint?.uid,
+      rims:checked('map-rims')&&(turning||mode==='joint')};
   }
   function update(){
     if(enabled&&model)scene.options(settings());
@@ -25,6 +44,9 @@ export function workbench(api) {
     $('metrics').hidden=!checked('show-metrics');
   }
   function hint(text='') {
+    if(!text&&model?.net)text='Mở Mạng nếp 3D để kéo gấp hoặc cắt trên mặt cong';
+    if(!text&&level!==null)text='Xem trước '+motion.ids.length+' nếp · Áp dụng để lưu một bước';
+    if(!text&&!$('pleat-bar').hidden&&mode==='orbit'&&!turning)text='Kéo thanh để gấp mở '+motion.ids.length+' nếp · Kéo giấy để xoay';
     $('space-hint').classList.toggle('danger',!!alert);
     $('space-hint').textContent=[alert,text].filter(Boolean).join(' · ')||
       (checked('soft-mode')?'Kéo để uốn · Shift + bấm để ghim':creating?'Nếp mới · Chỉnh góc hoặc đổi phía rồi áp dụng':mode==='joint'?'Kéo trên mặt để tạo nếp · Kéo nút tròn để đổi góc':mode==='draw'?'Kéo trên mặt giấy để vẽ · Esc để hủy':mode==='select'?'Chọn mặt · Shift để chọn thêm · Nhấp đúp để nhìn thẳng':'Kéo để xoay · Cuộn để thu phóng · Home để căn lại');
@@ -65,6 +87,7 @@ export function workbench(api) {
   }
   $('work-plane').onchange=()=>choose(value('work-plane'));
   $('layer-mode').onchange=()=>{api.redraw();buildLayers();};
+  $('map-rims').onchange=()=>{update();api.overlay();if(turning&&!enabled)api.previewJoint({type:'refold',foldUid:joint.uid,angle});};
   function buildLayers(){
     const list=$('layer-list');
     $('layer-count').textContent=ids.length;
@@ -134,14 +157,86 @@ export function workbench(api) {
     api.mark(joint&&(turning||picking||angleMode)?joint.uid:'',picking,bad);
     $('pick-joint').setAttribute('aria-pressed',String(picking));
     if(picking||turning)$('tool-hint').textContent='Chọn nếp, chỉnh góc rồi bấm Áp dụng. Esc để hủy.';
+    $('pleat-bar').inert=(turning||picking)&&level===null;
   }
+  function stopPlay(target=null){
+    if(playFrame)cancelAnimationFrame(playFrame);
+    resumeTarget=target;
+    playFrame=0;
+    $('pleat-play').textContent='▶';
+    $('pleat-play').setAttribute('aria-pressed','false');
+    $('pleat-play').ariaLabel=$('pleat-play').title='Phát gấp mở';
+  }
+  function showLevel(){
+    const n=level??motion?.percent;
+    $('pleat-slider').value=n??100;
+    $('pleat-level').textContent=n==null?'—':Math.round(n)+'%';
+    $('pleat-slider').setAttribute('aria-valuetext',n==null?'Góc tùy chỉnh':Math.round(n)+'% góc mẫu');
+    $('pleat-apply').disabled=level===null||motion.matches(level);
+    $('pleat-cancel').disabled=level===null;
+    $('space-angle').inert=level!==null;
+  }
+  function previewPleat(n){
+    if(!motion||!enabled||api.pending()||api.read().learning||checked('soft-mode')||((turning||picking)&&level===null))return;
+    if(level===n)return;
+    if(level===null){
+      api.pause();level=n;turning=true;
+      update();
+    }
+    if(alert||warning.length){
+      alert='';warning=[];scene.contacts([]);update();
+    }
+    level=n;
+    showLevel();
+    const sample=motion.at(n);
+    scene.pleat(sample);
+    clearTimeout(angleTimer);token++;
+    angleTimer=setTimeout(()=>detect(sample.snapshot()),140);
+    hint();
+  }
+  $('pleat-slider').oninput=e=>{stopPlay();previewPleat(e.target.valueAsNumber);};
+  $('pleat-flat').onclick=()=>{stopPlay();previewPleat(0);};
+  $('pleat-full').onclick=()=>{stopPlay();previewPleat(100);};
+  $('pleat-play').onclick=()=>{
+    if(playFrame)return stopPlay(resumeTarget);
+    const from=level??motion.percent??100,to=resumeTarget??(from>=50?0:100);
+    resumeTarget=to;
+    previewPleat(from);
+    const start=performance.now();
+    $('pleat-play').textContent='Ⅱ';
+    $('pleat-play').setAttribute('aria-pressed','true');
+    $('pleat-play').ariaLabel=$('pleat-play').title='Tạm dừng gấp mở';
+    function tick(now){
+      const t=Math.min(1,Math.max(0,(now-start)/Math.max(400,18*Math.abs(to-from))));
+      previewPleat(Math.round(from+(to-from)*t*t*(3-2*t)));
+      if(t<1)playFrame=requestAnimationFrame(tick);else stopPlay();
+    }
+    playFrame=requestAnimationFrame(tick);
+  };
+  $('pleat-cancel').onclick=cancelTurn;
+  $('pleat-apply').onclick=async()=>{
+    stopPlay();
+    if(level===null||motion.matches(level))return;
+    const button=$('pleat-apply');
+    button.disabled=true;
+    try{
+      await api.commit({type:'pleat',foldUids:motion.ids,percent:level,note:'Điều chỉnh đồng thời '+motion.ids.length+' nếp, giữ nguyên màu và đường cắt.'});
+    }finally{showLevel();}
+  };
   function cancelTurn(){
+    stopPlay();
+    const wasPleat=level!==null;
+    level=null;showLevel();
     clearTimeout(angleTimer);token++;turning=picking=false;rotation=null;
     $('joint-tools').hidden=true;
     if(creating){creating=null;scene.set(current,options,false);}
     if(joint)setAngle(joint.angle);
     alert='';warning=[];mark();
-    if(enabled&&scene){scene.restore();scene.contacts([]);update();hint();}
+    if(enabled&&scene){
+      scene.restore(wasPleat);
+      scene.contacts([]);update();hint();
+      if(wasPleat)detect(current);
+    }
     api.previewJoint(null);api.hint();
   }
   function selectJoint(uid,quick=false){
@@ -175,6 +270,7 @@ export function workbench(api) {
   };
   function changeAngle(n,snap=true){
     if(n===undefined)return angle;
+    if(level!==null)return;
     if((!joint&&!creating)||!Number.isFinite(n)||api.read().learning||checked('soft-mode')||api.pending())return;
     n=Math.min(180,Math.max(-180,Math.round(n*10)/10));
     if(snap)n=stops.find(v=>Math.abs(v-n)<1.6)??n;
@@ -187,7 +283,9 @@ export function workbench(api) {
         return;
       }
       rotation??=prepareTurn(current,joint.uid);
+      const start=!turning;
       turning=true;setAngle(n);mark();
+      if(start&&enabled)update();
       if(enabled)scene.rotateJoint(rotation,n);
       else api.previewJoint({type:'refold',foldUid:joint.uid,angle:n});
       clearTimeout(angleTimer);token++;
@@ -223,8 +321,11 @@ export function workbench(api) {
   $('joint-cancel').onclick=cancelTurn;
   function syncJoints(state,learning){
     if(state!==current){
+      stopPlay();level=null;
       clearTimeout(angleTimer);rotation=null;creating=null;turning=picking=false;$('joint-tools').hidden=true;
       current=state;choices=joints(state).filter(j=>j.segments.length);
+      motion=pleatMotion(state);
+      showLevel();
       const op=api.read().lesson.operations[api.read().lesson.cursor-1];
       joint=choices.find(j=>j.uid===op?.foldUid)||choices.at(-1);
       for(const id of ['joint-list','bend-list']){
@@ -235,15 +336,17 @@ export function workbench(api) {
       mark();
     }
     const busy=learning||checked('soft-mode')||api.pending();
+    $('pleat-bar').hidden=busy||!motion||!enabled||mode==='draw'||!!creating;
     for(const dir of ['x','y'])$('open-'+dir).disabled=busy||!choices.some(j=>j.angle&&j.direction===dir);
     $('pick-joint').disabled=busy||!choices.length;
-    $('scene-tools').hidden=checked('soft-mode')||learning;
+    $('scene-tools').hidden=checked('soft-mode')||learning||!!state.net;
     $('bend-side').hidden=!creating;
     $('bend-drag').hidden=$('bend-list').hidden=!!creating;
     $('space-angle').hidden=busy||(!joint&&!creating)||!enabled||mode==='draw';
   }
   function refresh(reset=false) {
     if(!enabled||!scene)return;
+    if(level!==null)cancelTurn();
     const {lesson,states,learning}=api.read(),i=lesson.cursor,op=lesson.operations[i-1];
     model=states[i];alert='';warning=[];affected=[];showingDraft=false;
     try {
@@ -283,6 +386,7 @@ export function workbench(api) {
     if(enabled&&scene&&(model!==state||model.paper.front!==sessionColor||learning!==lastLearning)){
       refresh(changed||!model);sessionColor=state.paper.front;lastLearning=learning;
     }
+    network.sync(state,enabled&&!checked('soft-mode'),learning,doc);
   }
   let sessionColor,lastLearning,lastLayerDoc;
   async function toggle(on) {
@@ -290,7 +394,7 @@ export function workbench(api) {
       try{
         $('mode-space').disabled=true;
         const {createScene}=await import('./scene.js');
-        scene=createScene($('space-wrap'),{stats,pick:choose,angle:changeAngle,joint:selectJoint,crease:createCrease,draw:api.draw,pending:api.pending,error:api.error,cancel:cancelTurn,lost:()=>{toggle(false);api.error(new Error('Đã mất kết nối GPU. Bản 2D vẫn được giữ.'));}});
+        scene=createScene($('space-wrap'),{network:network.pointer,stats,pick:choose,angle:changeAngle,joint:selectJoint,crease:createCrease,draw:api.draw,pending:api.pending,error:api.error,cancel:cancelTurn,lost:()=>{toggle(false);api.error(new Error('Đã mất kết nối GPU. Bản 2D vẫn được giữ.'));}});
       }catch(error){api.error(new Error('Không mở được WebGL2. '+error.message));return;}
       finally{$('mode-space').disabled=false;}
     }
@@ -320,7 +424,9 @@ export function workbench(api) {
   for(const id of ['xray','solo','show-axes','show-metrics','scene-bg','quality','orthographic','layer-gap','pick-mode'])$(id).oninput=update;
   for(const id of ['soft-mode','soft-grid'])$(id).onchange=()=>{
     if(turning||picking)cancelTurn();
+    if(network.active)network.toggle(false);
     refresh(false);
+    network.sync(current,enabled&&!checked('soft-mode'),api.read().learning,documentId);
   };
   $('stops').replaceChildren(...stops.map(v=>new Option(String(v),v)));
   $('bend-slider').oninput=e=>changeAngle(e.target.valueAsNumber);
@@ -340,6 +446,7 @@ export function workbench(api) {
   document.addEventListener('keydown',e=>{
     if(document.querySelector('dialog[open]'))return;
     if(e.key==='Escape'){
+      if(network.active&&network.busy){network.cancel();return;}
       if(turning||picking)cancelTurn();else document.body.classList.remove('space-wide');
     }
     if(enabled&&e.key==='Home'&&!e.target.matches('input,textarea,select')){e.preventDefault();scene.view();}
@@ -349,8 +456,8 @@ export function workbench(api) {
     for(const p of frame.pieces)result.set(faceId(p),(result.get(faceId(p))||0)+area(p.polygon));
     return result;
   }
-  return {sync,layerInfo,board,refresh,toggle,choose,cancelTurn,changeChoice,
-    get busy(){return turning||picking;},
+  return {sync,layerInfo,board,refresh,toggle,choose,cancelTurn,changeChoice,network,
+    get busy(){return turning||picking||network.busy;},
     buttons(){if(current)syncJoints(current,api.read().learning);},
     get plane(){return plane;},
     get mode(){return mode;},
@@ -359,20 +466,22 @@ export function workbench(api) {
       return {plane,ids,hidden,locked,targets:ids.filter(id=>!locked.has(id)&&(type!=='checked'||included.has(id))),first:type==='first'};
     },
     tool(cut){
+      if(network.active){network.toggle(false);refresh(false);}
       if(turning||picking)cancelTurn();
       if(enabled)setMode(cut?'draw':'orbit');
     },
     ink(lines,mask,color){if(enabled)scene.ink(lines,plane||ids.at(-1),mask,color);},
     get active(){return enabled;},
-    preview(snapshot,loss) {
+    preview(snapshot,loss,traces) {
       if(!enabled||!scene||turning||checked('soft-mode'))return;
       if(!snapshot){if(showingDraft){scene.waste([]);showingDraft=false;affected=[];update();hint();}return;}
       showingDraft=true;
       try{
         const start=sizes(model),end=sizes(snapshot);
         affected=ids.filter(id=>start.get(id)-(end.get(id)||0)>.000001);
-        scene.waste(loss||[]);update();
-        hint('Cắt mặt '+affected.map(id=>ids.indexOf(id)+1).join(', ')+' · Chưa áp dụng');
+        scene.waste(loss||[],traces);update();
+        const faces=traces?[...new Set(traces.map(t=>t.id+1))]:affected.map(id=>ids.indexOf(id)+1);
+        hint('Cắt mặt '+faces.join(', ')+' · Chưa áp dụng');
       }catch(e){hint(e.message);}
     },
     animate(before,op,after,reverse){

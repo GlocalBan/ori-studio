@@ -82,10 +82,18 @@ with sync_playwright() as w:
         drag([25,25],[55,55])
         p.wait_for_selector('#editor [data-waste]')
         assert p.locator('#editor [data-waste]').count()==4
+        p.wait_for_selector('#preview [data-cut-preview=result]')
+        assert p.locator('#preview [data-waste]').count()==4
         shot('layers-cut')
+        p.click('#stack-btn')
+        p.click('#spread')
+        p.wait_for_selector('#editor [data-cut-preview=layer-0]')
+        assert p.locator('#editor [data-waste]').count()==4
+        p.click('#stack-close')
         p.click('#shape-apply')
         p.wait_for_selector('.timeline-step:nth-child(4)')
         p.click('#open-x')
+        p.wait_for_selector('#preview [data-cut-rim]')
         assert p.input_value('#scrubber')=='3'
         assert p.input_value('#joint-list')=='step-0'
         p.keyboard.press('Escape')
@@ -121,12 +129,15 @@ with sync_playwright() as w:
         p.mouse.up()
         p.wait_for_selector('#editor [data-waste]')
         assert p.locator('#scene-ink [data-pen]').count()==1
+        p.wait_for_selector('#scene-ink [data-cut-preview=space]')
         assert p.input_value('#scrubber')=='0'
         shot('direct-cut')
         p.click('#scene-apply')
         p.wait_for_selector('.timeline-step:nth-child(2)')
         cut=json.loads(download('#export-btn'))['operations'][0]
         assert cut['type']=='profile' and cut['plane']=='p'
+        p.click('[data-mode=joint]')
+        p.wait_for_selector('#scene-ink [data-cut-rim]')
         new()
         p.click('[data-mode=joint]')
         r=canvas.bounding_box()

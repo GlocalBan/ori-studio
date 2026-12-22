@@ -5,7 +5,8 @@ import {applyMatrix,bounds,pathData} from './geometry.js';
 import {signedAngle} from './space.js';
 import {listLessons,saveLesson} from './storage.js';
 const $=id=>document.getElementById(id);
-const kinds={paint:'Tô màu',repair:'Vá giấy',refold:'Chỉnh nếp',fold:'Gấp nếp',unfold:'Mở giấy',region:'Vùng kín',slit:'Đường cắt',cut:'Khoét hình',profile:'Đường bao'};
+const kinds={paint:'Tô màu',repair:'Vá giấy',refold:'Chỉnh nếp',pleat:'Gấp đồng thời',fold:'Gấp nếp',unfold:'Mở giấy',region:'Vùng kín',slit:'Đường cắt',cut:'Khoét hình',profile:'Đường bao'};
+Object.assign(kinds,{crease:'Mạng nếp',foldGroup:'Gấp nhóm',lockAngle:'Khóa góc',pin:'Ghim giấy',surfaceCut:'Cắt mặt cong'});
 export function revisionEditor(api) {
   const dialog=$('history-dialog'),list=$('rev-list'),fields=$('rev-fields'),message=$('rev-message');
   let restored=false,draft,selected,baseline,version,drag,stamp,request=0,compared,localOps=[],latest;
@@ -77,9 +78,17 @@ export function revisionEditor(api) {
       number('Góc gấp (°)',signedAngle(op),v=>{op.angle=v;op.kind=v<0?'mountain':'valley';},-180,180);
       action(grid,'Đổi phía gấp',()=>{op.side*=-1;validate();});
       for(const k of ['a','b'])for(let i=0;i<2;i++)number(k.toUpperCase()+' · '+'XY'[i],op[k][i],v=>op[k][i]=v);
+    } else if(op.type==='crease'||op.type==='foldGroup'){
+      for(const [i,line] of (op.lines||op.changes).entries()){
+        number('Nếp '+(i+1)+' (°)',line.angle,v=>line.angle=v,-180,180);
+        if(op.lines)for(const k of ['a','b'])for(let j=0;j<2;j++)
+          number(k.toUpperCase()+' · '+'XY'[j],line[k][j],v=>line[k][j]=v);
+      }
+    } else if(op.type==='pleat') {
+      number('Mức gấp (%)',op.percent,v=>op.percent=v,0,100);
     } else if(op.type==='refold') {
       number('Góc đích (°)',op.angle,v=>op.angle=v,-180,180);
-    } else if(op.type!=='unfold') {
+    } else if(!['unfold','lockAngle','pin'].includes(op.type)) {
       if(op.type==='paint'&&!op.erase){
         const color=document.createElement('input');color.type='color';color.value=op.color;color.ariaLabel='Đổi màu';
         color.onchange=()=>{op.color=color.value;validate();};grid.append(color);

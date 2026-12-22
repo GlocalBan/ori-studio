@@ -43,6 +43,15 @@ export const lantern={
       note:'Lật phần giấy bên phải theo nếp thứ '+(i+1)+'.'
     }))],cursor:6
 };
+export function screenFolds({x,y,width,height},vertical=true){
+  return Array.from({length:7},(_,i)=>{
+    const angle=i===0?26:i%2?-52:52;
+    const px=x+width*(i+1)/8,py=y+height*(i+1)/8;
+    return {type:'fold',a:vertical?[px,y]:[x,py],b:vertical?[px,y+height]:[x+width,py],
+      angle,kind:angle<0?'mountain':'valley',side:vertical?-1:1,plane:'p'+'1'.repeat(i),
+      note:'Gấp zích zắc theo đường thứ '+(i+1)+'.'};
+  });
+}
 // A continuous illustration crosses eight panels. All coordinates are in
 // the original sheet frame, so every layer can be reopened and edited.
 function landscape(){
@@ -62,8 +71,7 @@ function landscape(){
     paint('#155765',[hills(113,10,1.9)],'Thêm lớp đồi gần.'),
     paint('#103046',[hills(130,8,-.8),...birds],'Tô những cánh chim và dải đất trước.'),
     {type:'profile',keep:'outside',regions:holes,note:'Cắt hai hàng lỗ hình thoi đối xứng.'},
-    ...[26,-52,52,-52,52,-52,52].map((angle,i)=>({type:'fold',a:[35*(i+1),0],b:[35*(i+1),160],
-      angle,kind:angle<0?'mountain':'valley',side:-1,plane:'p'+'1'.repeat(i),note:'Gấp zích zắc theo đường thứ '+(i+1)+'.'}))
+    ...screenFolds({x:0,y:0,width:280,height:160})
   ];
   return {id:'sunset',title:'Bình phong hoàng hôn',description:'Tô hai mặt, khoét viền và gấp tám dải giấy.',schemaVersion:3,
     paper:{width:280,height:160,front:'#ffe1a2',back:'#ffefc3'},operations,cursor:operations.length};
@@ -75,3 +83,53 @@ export const templates=[
   {id:'petal',title:'Họa tiết tròn',description:'Cắt ellipse đối xứng và mở giấy.',schemaVersion:1,paper:{...DEFAULT_PAPER,front:'#a9a0c0',back:'#e9e5f4'},operations:[foldV,foldH,{type:'cut',polygon:ellipse(50,-22,116,44),note:'Cắt vòng cung ellipse qua cạnh trên.'},{type:'cut',polygon:[[0,70],[28,100],[0,100]],note:'Cắt góc ngoài hình tam giác.'},unfold],cursor:5},
   {id:'diagonal',title:'Nếp gấp chéo đầu tiên',description:'Gấp phẳng 180°, chưa phải origami 3D.',schemaVersion:1,paper:{...DEFAULT_PAPER,front:'#8ca9bb',back:'#e0edf5'},operations:[{type:'fold',a:[0,0],b:[200,200],side:1,kind:'valley',note:'Đưa góc dưới trái lên góc trên phải theo đường chéo.'}],cursor:1}
 ];
+
+function pattern(id,title,description,front,draw,width=200,height=200){
+  const lines=[];
+  const line=(a,b,angle)=>lines.push({id:'crease-'+lines.length,a,b,angle,stiffness:.9,radius:28});
+  draw(line);
+  return {id,title,description,schemaVersion:4,paper:{width,height,front,back:'#ffefcd'},cursor:2,
+    operations:[{type:'crease',lines:lines.map(l=>({...l,angle:0})),note:'Vẽ mạng nếp trên bản trải.'},
+      {type:'foldGroup',changes:lines.map(({id,angle})=>({id,angle})),note:'Kéo một nếp hoặc chỉnh mức gấp của cả mạng.'}]};
+}
+const center=[100,100],corners=[[0,0],[200,0],[200,200],[0,200]];
+templates.push(
+  pattern('waterbomb','Đáy bóng nước','Sáu nếp chung một đỉnh. Kéo cánh để gập đáy.','#46b6aa',line=>{
+    for(const p of corners)line(center,p,109.47122);
+    for(const x of [0,200])line(center,[x,100],-90);
+  }),
+  pattern('miura','Nếp Miura','Lưới hình bình hành thu gọn theo hai hướng.','#87b7de',line=>{
+    const node=(i,j)=>[i*60+(j%2)*18,j*45];
+    const angle=2*Math.atan(18/Math.hypot(18,45)*Math.tan(Math.PI/6))*180/Math.PI;
+    for(let j=1;j<4;j++)for(let i=0;i<4;i++)line(i?node(i,j):[0,j*45],node(i+1,j),((i+j)%2?-1:1)*angle);
+    for(let i=1;i<4;i++)for(let j=0;j<4;j++)line(node(i,j),node(i,j+1),(i%2?1:-1)*60);
+  },240,180),
+  pattern('square-base','Đáy vuông origami','Bốn cặp nếp đối xứng qua tâm.','#f0927f',line=>{
+    for(const p of corners)line(center,p,-54.34754658);
+    for(const p of [[0,100],[200,100],[100,0],[100,200]])line(center,p,121.04995085);
+  }),
+  pattern('radial-fan','Quạt hướng tâm','Mười sáu cánh núi và thung lũng.','#eab859',line=>{
+    for(let i=0;i<16;i++){
+      const a=Math.PI*i/16;
+      line([100,200],[100+300*Math.cos(a+Math.PI/32),200-300*Math.sin(a+Math.PI/32)],i%2?-38:38);
+    }
+  }),
+  pattern('box-net','Hộp gấp bốn thành','Bốn vách và các nếp chéo thu góc.','#91b78b',line=>{
+    for(const x of [45,155]){
+      line([x,45],[x,155],90);line([45,x],[155,x],90);
+    }
+    for(const [x,y] of corners){
+      const v=[x?155:45,y?155:45];
+      line(v,[v[0],y],-90);line(v,[x,v[1]],0);line(v,[x,y],180);
+    }
+  }),
+  pattern('screen-net','Bình phong tự do','Bảy nếp dọc có thể khóa và thêm giao điểm.','#efa676',line=>{
+    for(let x=35;x<280;x+=35)line([x,0],[x,160],(x/35)%2?52:-52);
+  },280,160)
+);
+const pierced=pattern('lantern-net','Đèn lồng tự do','Gấp năm nếp xen kẽ quanh các ô cửa đã khoét.','#248879',line=>{
+  for(let i=1;i<=5;i++)line([40*i,0],[40*i,154],i%2?75:-75);
+},240,154);
+pierced.operations.unshift(lantern.operations[0]);
+pierced.cursor=3;
+templates.push(pierced);

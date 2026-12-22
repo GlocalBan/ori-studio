@@ -1,5 +1,6 @@
 import {outline,pattern,stroke,roundStroke,shapes} from './drawing.js';
 import {area,cleanPolygon,regionCutters} from './geometry.js';
+import {brushStrips} from './brush.js';
 const $=id=>document.getElementById(id);
 const num=id=>$(id).valueAsNumber;
 const shapeNames={star:'Ngôi sao',polygon:'Đa giác',arc:'Cung tròn',ring:'Vành khăn',rect:'Chữ nhật',triangle:'Tam giác',ellipse:'Ellipse'};
@@ -85,7 +86,7 @@ export function cutControls(api) {
     if(!info.advanced&&width<=10&&points.length<=64&&['line','polyline'].includes(current))
       return keep?{type:'region',polygon:points,keep,note:''}:{type:'slit',points,width,note:''};
     if(keep&&area(points)<.00001)throw new Error('Vùng kín quá nhỏ.');
-    const draw=curved?roundStroke:stroke;
+    const draw=current==='freehand'?freeOutline:curved?roundStroke:stroke;
     return profile(keep?[[points]]:draw(points,width),keep||'outside',info);
   }
   $('more-tools').onclick=()=>{
@@ -105,5 +106,12 @@ export function cutControls(api) {
     if(mode==='none')return [points];
     return pattern([[points]],{mode,...values(patternInputs,'pat-')}).map(rings=>rings[0]);
   }
-  return {sync,path,shape,centerlines,names:shapeNames};
+  function freeOutline(points,width){
+    const {brush,flow}=api.pen();
+    return brushStrips(points,width,brush,flow);
+  }
+  function freePreview(points,width){
+    return pattern(freeOutline(points,width),{mode:$('pattern').value,...values(patternInputs,'pat-')});
+  }
+  return {sync,path,shape,centerlines,freePreview,names:shapeNames};
 }

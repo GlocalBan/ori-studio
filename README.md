@@ -1,8 +1,8 @@
-# ORI Studio 3.0
+# ORI Studio 4.0
 
-Thiết kế mẫu giấy, tô màu hai mặt, gấp và cắt theo từng bước trong trình duyệt. Mở **Thư viện → Bình phong hoàng hôn → Mở 3D** để thử một bức tranh trải trên tám mặt giấy.
+Thiết kế mẫu giấy, tô màu hai mặt, gấp và cắt theo từng bước trong trình duyệt. Thử **Thư viện → Đáy bóng nước → Mở 3D** để kéo sáu nếp gặp nhau ở tâm.
 
-![Bình phong hoàng hôn sau bảy nếp gấp](docs/screenshots/sunset.png)
+![Mạng nếp đáy bóng nước trên bản trải và trong không gian 3D](docs/screenshots/network.png)
 
 [Làm đầy vùng kín](docs/screenshots/fill.png) · [Nét lượn sóng](docs/screenshots/wave.png) · [Giao diện tối](docs/screenshots/night.png) · [Đèn lồng](docs/screenshots/lantern.png) · [Bàn 2D](docs/screenshots/desktop.png) · [Vẽ tự do](docs/screenshots/freehand.png) · [Xem trước nếp gấp](docs/screenshots/fold-preview.png) · [Điện thoại](docs/screenshots/mobile.png) · [Nhân bản quanh tâm](docs/screenshots/radial.png) · [Bài từ ảnh](docs/screenshots/silhouette.png)
 
@@ -22,7 +22,43 @@ npm test
 
 Dừng server bằng Ctrl+C. Server mặc định chỉ bind loopback, không public ra mạng. Biến môi trường `PORT` và `HOST` có thể thay đổi. Muốn dùng camera trên điện thoại qua mạng, cần phục vụ bằng HTTPS; HTTP qua IP LAN không tương đương localhost.
 
+## Gấp cục bộ và tạo mạng nếp origami
+
+1. Bấm **Bài mới → Mạng nếp 3D → Vẽ nếp**. Kéo một đoạn trên bản trải bên trái hoặc trên giấy 3D. Cả hai đầu có thể nằm giữa tờ. Khi chuyển từ bài gấp tuần tự, bạn cần xác nhận mở hết giấy để giữ bản cắt và màu đã tô.
+2. Trong **Kéo gấp**, kéo lên hoặc xuống trên phía giấy muốn lật. Chỉnh **Góc đích**, **Bán kính** và **Độ cứng nếp**. Xem góc thực và vùng biến dạng trước khi bấm **Áp dụng**. Nhấn **Esc** để bỏ bản xem trước.
+3. Vẽ thêm đoạn giao với nếp cũ. Chọn **Chia tại giao điểm** để chỉnh từng đoạn độc lập. Dùng **Khóa góc** để giữ một nếp hoặc **Ghim** để cố định mặt hay đỉnh gần nhất. Bấm lại để thả. Mỗi lần áp dụng ghi một bước.
+4. Thử **Nếp Miura**, **Đáy vuông origami**, **Quạt hướng tâm**, **Hộp gấp bốn thành**, **Bình phong tự do** hoặc **Đèn lồng tự do** trong Thư viện. **Mở nếp** đưa riêng nếp đang chọn về 0°. Dùng **Mở nhóm** và **Gấp lại** để trải phẳng rồi trở về góc mẫu. Chọn nhiều mặt và đặt **Nhóm nếp → Các mặt đã chọn** để giới hạn phạm vi.
+5. Để cắt, chọn **Cắt** và vẽ trên mặt 3D. Dao giữ hướng vuông góc với mặt tại điểm đầu nét. Chọn tất cả lớp, lớp đầu tiên hoặc các mặt đã chọn trước khi vẽ. Dùng **Alt + bấm** trong **Chọn mặt** để chọn lớp phía sau. Bấm từng nút **Mặt** để kiểm tra vùng đỏ trước khi xác nhận cắt khe, xóa trong, xóa ngoài hoặc tách hai sản phẩm.
+
+**Mở hết và kết thúc mạng** trả giấy về bàn thường. Dùng **Mở nhóm** nếu còn muốn gấp lại. Vùng cắt được ghi bằng milimét trên bản trải. Chỉnh góc ở bước trước sẽ giữ vết cắt trên giấy. Nếu muốn chiếu lại dao theo hướng mới, hãy vẽ lại nét cắt.
+
+### Xem vết cắt khi gấp
+
+- **Viền cam** đánh dấu các mép đã cắt khi kéo nếp. Bật hoặc tắt **Viền vết cắt khi gấp** trong bảng lớp của bàn 2D hoặc trong công cụ Mạng nếp 3D.
+- **Viền đỏ và gạch chéo** đánh dấu phần sắp cắt. Viền có độ rộng tối thiểu trên màn hình để dễ thấy khe mảnh. Độ rộng dao và kích thước bản xuất vẫn theo milimét.
+- Trong Mạng nếp 3D, bấm **Mặt 1**, **Mặt 2**… để xem riêng từng mặt ở cả hai khung. Đổi **Dao xuyên qua** để thay đổi phạm vi cắt thực tế. Bạn có thể chỉnh lại độ rộng khe trên nét vừa vẽ.
+- Bấm **Xem sau cắt** rồi kéo xoay để kiểm tra lỗ xuyên. Bấm **Xem nét cắt** để quay lại đường dao. **Áp dụng** ghi bước mới, **Esc** hủy bản xem trước.
+
+## Gấp mở như mẫu [Bình phong](docs/screenshots/sunset.png)
+
+1. Mở **Thư viện → Bình phong hoàng hôn → Mở 3D**. Để dùng hình của bạn, bắt đầu với tờ giấy phẳng, vẽ hoặc cắt trước, rồi mở **Gấp quạt và đối xứng**. Chọn hướng **Dọc** hoặc **Ngang** rồi bấm **Bình phong · 8 dải**. Bảy nếp sẽ được thêm vào lịch sử.
+2. Kéo thanh giữa **Mở phẳng** và **Gấp mẫu**, hoặc bấm **▶** để xem chuyển động. Mức 0% trải phẳng và vẫn giữ các nếp. Mức 100% khôi phục góc gấp ban đầu. Thanh bên dưới dùng để chỉnh riêng một nếp.
+3. Bấm **Áp dụng** trên hàng vừa chỉnh để lưu. Một lần gấp đồng thời tạo một bước duy nhất. **Esc** bỏ xem trước. Bạn có thể mở phẳng ở 0%, áp dụng, khoét thêm lỗ rồi chọn **Gấp mẫu** để gấp lại.
+
+Thanh gấp đồng thời hỗ trợ 2–23 nếp song song còn nối liền, gồm mẫu Đèn lồng và quạt 3–24 dải. Nếu nếp bị cắt đứt hoặc giao nhau, hãy chỉnh từng nếp còn dùng được. **Mở hết giấy** kết thúc bộ nếp hiện tại. Dùng **Mở phẳng** khi muốn gấp lại.
+
 ## Làm đầy nét
+
+Vẽ tự do, Bézier, đường thẳng, nối đoạn hoặc tạo hình rồi bấm **Làm đầy nét**. Bạn cũng có thể nhấn **G → Làm đầy nét** trước khi kéo bút. Dùng **Chọn** để chỉnh riêng một số nét.
+
+- Nhấn **B** để vào thẳng chế độ bút. Chọn **Tròn** cho nét đều, **Mực** cho nét thuôn về cuối, **Cọ** cho nét thanh đậm hoặc **Dẹt** cho nét thư pháp. Dùng **[** và **]** để chỉnh cỡ bút từng 0,5 mm.
+- Trong **Chỉnh đầu bút**, tăng **Độ nhạy** để nét thay đổi nhiều hơn theo lực nhấn. Với chuột và ngón tay, di chuyển chậm để nét dày hơn. **Thu đầu** và **Thu đuôi** đặt chiều dài đoạn thuôn theo phần trăm chiều dài nét hở. Bút dẹt có thêm **Góc ngòi**.
+- **Theo đường vẽ** giữ trống phần ruột và không nối hai đầu nét hở. Kéo **Độ dày nét** để tăng giảm bề rộng và **Độ bo nét** để làm mềm các góc. Đưa độ bo về 0% để giữ nguyên đường tâm. Chọn màu rồi bấm **Tô màu**. Mỗi lần áp dụng dùng chung một kiểu bút cho các nét đang chọn.
+- Khi **cắt tự do**, chỉnh **Độ dày nét** dưới thanh **Độ mượt** để thay đổi bề rộng khe cắt.
+- **Tô kín vùng** tô phần bên trong. Bật **Khép đầu cuối nét hở** để nối tạm hai đầu một đường cong. Đoạn nối hiện bằng nét đứt màu cam. **Tô cả vùng và viền** thêm độ dày quanh vùng tô.
+- Trong **Mạng nếp 3D**, chọn **Làm đầy nét** rồi vẽ trên giấy. Bạn có thể chuyển trực tiếp giữa **Cắt** và **Làm đầy nét** trên cùng đường vẽ trước khi xác nhận. Chọn lớp tô, mặt giấy và độ đậm. Bản trải giữ nguyên diện tích.
+
+### Chọn từng vùng bằng tay
 
 1. Bấm **G** rồi kéo bốn đoạn tạo thành hình vuông. Vẽ thêm một elip ở giữa. Có thể bắt đầu từ một đường cắt đang xem trước rồi bấm **G** để đưa đường đó sang bản nháp.
 2. Bấm **Tô vùng** và chọn khoảng giữa hình vuông và elip. Giữ Shift để thêm hoặc bớt vùng. Chấm cam đánh dấu đầu hở. Khe gần nhau được gợi ý nối với ngưỡng mặc định 0,5 mm. Đặt ngưỡng 0 để chỉ nhận đường đã khép.
@@ -107,15 +143,16 @@ Vào **Thư viện** để gắn sao, đặt thư mục, thêm thẻ hoặc khô
 
 **Lưu bài** và **Xuất JSON** lưu toàn bộ timeline, kể cả các bước sau con trỏ hiện tại. Back/Next không xóa bước. Thêm thao tác sau khi Back sẽ tạo nhánh mới và thay nhánh redo sau khi xác nhận.
 
-Định dạng 3 dùng cho nét vector, tô và vá. Nét chưa áp dụng được lưu cục bộ trong bản nháp. JSON của bài chỉ gồm các bước đã xác nhận. Bài cũ vẫn mở được. Khi chỉnh riêng một nếp, ứng dụng dùng định dạng phiên bản 2 và ghi lệnh `refold` tham chiếu nếp gốc. Cần bản ORI Studio hỗ trợ `refold` để đọc lại bài có lệnh này.
+Định dạng 4 lưu mạng nếp, ghim, khóa góc và vết cắt trên mặt cong. Định dạng 3 hỗ trợ nét vector, tô, vá và gấp đồng thời các nếp song song. Phiên bản 2 hỗ trợ chỉnh riêng nếp bằng `refold`. Bài cũ vẫn mở được. JSON chỉ gồm các bước đã xác nhận.
 
 Dữ liệu thuộc origin của trình duyệt: `localhost`, `127.0.0.1`, cổng khác hoặc trình duyệt khác không dùng chung thư viện. Xóa dữ liệu trình duyệt có thể xóa bài. **Hãy xuất JSON để sao lưu.** Autosave có debounce và không bảo đảm khi đóng tiến trình đột ngột; chờ thông báo đã lưu hoặc bấm Lưu bài.
 
 ## Giới hạn và phát triển
 
-- Gấp tuần tự theo trục thẳng. Mô phỏng đàn hồi và phát hiện va chạm là gần đúng. Nếp làm rách mặt liên kết có thể bị từ chối. Cần thử mẫu thật để đánh giá độ bền và trình tự gấp cắt.
+- Mạng nếp hỗ trợ tối đa 256 đoạn và 8.000 đỉnh lưới. Góc thực có thể khác góc đích khi giấy uốn cục bộ hoặc các nếp ràng buộc nhau. Va chạm chỉ phát cảnh báo. Lưới mất ổn định hoặc xung đột với góc khóa có thể bị từ chối. Hãy thử mẫu thật để đánh giá độ bền.
 - Ảnh có nền tương phản cho kết quả tốt hơn. Kiểm tra các cầu nối mảnh, lỗ và vùng rời. Hình xuất SVG cần được kiểm tra riêng trước khi dùng cho máy cắt.
-- Tối đa 200 bước, 3500 đa giác mỗi trạng thái và ngân sách cộng dồn 160.000 đỉnh. JSON nhập tối đa 32 MB với phiên bản 3 và 2 MB với các phiên bản cũ. Gói .ori nhập tối đa 128 MB. Ảnh tối đa 8 MB và 24 MP. Mỗi bản nháp hỗ trợ tối đa 512 nét và 12.000 điểm.
+- Tối đa 200 bước, 3500 đa giác mỗi trạng thái và ngân sách cộng dồn 160.000 đỉnh. JSON nhập tối đa 32 MB với phiên bản 3–4 và 2 MB với các phiên bản cũ. Gói .ori nhập tối đa 128 MB. Ảnh tối đa 8 MB và 24 MP. Mỗi bản nháp hỗ trợ tối đa 512 nét và 12.000 điểm.
+- Chạy `npm run benchmark:network` để đo thời gian dựng lưới và tính xem trước trên CPU với 10, 50, 100 và 200 nếp. Phép đo này chưa tính truyền dữ liệu qua worker và dựng hình WebGL.
 - Dự án đã kèm các thư viện chạy ngoại tuyến. Khi cần dựng lại các gói từ mã nguồn, chạy `npm ci` rồi `npm run vendor`. Xem [giấy phép](THIRD_PARTY.txt).
 
 [Kiến trúc](docs/ARCHITECTURE.md) · [Phạm vi sản phẩm](docs/PRODUCT.md) · [Kiểm thử](docs/VERIFICATION.md)

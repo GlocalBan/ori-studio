@@ -3,12 +3,13 @@ import {joints} from './joints.js';
 import {applyMatrix,inverse} from './geometry.js';
 import {faceId} from './space.js';
 import {segmentDistance} from './drawing.js';
+import {cutMarkup,cutEdges,rimMarkup} from './cut-preview.js';
 
 // Project with the *displayed* transform (including exploded layers). Only
 // paper coordinates leave this module, so camera changes never move a cut.
 export function sceneOverlay(svg,canvas){
   let mask=[],color,lines=[],plane='',removed=[],anchors=[],previous='';
-  function paint(camera,entries,state,mode,selected,hover,active,angle){
+  function paint(camera,entries,state,mode,selected,hover,active,angle,extra='',rims=false){
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h)return;
     const byId=new Map(entries.filter(e=>e.body.visible).map(e=>[e.body.name,e]));
@@ -29,10 +30,20 @@ export function sceneOverlay(svg,canvas){
         if(!e)continue;
         parts.push(`<path d="${path(e,e.paths.flat())}" fill="none" stroke="${id===hover?'#fff':'#55f1dd'}" stroke-width="2.4" stroke-linejoin="round"/>`);
       }
+      if(rims&&entries.length&&!removed.length){
+        let d='';
+        for(const {id,a,b} of cutEdges(state)){
+          const e=byId.get(id);
+          if(e)d+='M'+point(e,a)+'L'+point(e,b);
+        }
+        parts.push(rimMarkup(d));
+      }
+      const cuts=[];
       for(const {id,rings} of removed){
         const e=byId.get(id);
-        if(e)parts.push(`<path d="${path(e,rings)}" fill-rule="evenodd" stroke="#a50a3d" fill="#ff3858" fill-opacity=".48" stroke-width="1.6"/>`);
+        if(e)cuts.push({id,d:path(e,rings)});
       }
+      parts.push(cutMarkup('space',cuts));
       if(mode==='joint')for(const joint of joints(state)){
         let longest=0,mid;
         const on=joint.uid===active;
@@ -67,7 +78,7 @@ export function sceneOverlay(svg,canvas){
         if(d)parts.push(`<g data-pen fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="${d}" stroke="#fff" stroke-width="5.5"/><path d="${d}" stroke="#bd0d4d" stroke-width="2.7"/></g>`);
       }
     }
-    const next=parts.join('');
+    const next=parts.join('')+extra;
     if(next!==previous){svg.innerHTML=next;previous=next;}
   }
   return {paint,ink(l,id,regions=[],tint='#147d75'){lines=l;plane=id;mask=regions;color=tint;},waste(r){removed=r;},

@@ -1,5 +1,6 @@
 import {area,cross,distance,signedArea,ellipse,EPS} from './geometry.js';
 import {segmentDistance,roundStroke} from './drawing.js';
+import {brushStrips,roundedLine,validateBrush,dynamic} from './brush.js';
 import {boolean as poly} from './vendor-kernel.js';
 import {unionRegions} from './profiles.js';
 
@@ -19,7 +20,7 @@ const fail=()=>{throw new Error('Bản vẽ quá phức tạp. Hãy giảm số 
 
 // Split crossing and overlapping segments. Each directed edge borders one
 // face. Walk clockwise at junctions to trace the bounded faces independently.
-export function regionsOf(lines,gap=.5){
+export function regionsOf(lines,gap=.5,preserveHoles=false){
   if(lines.length>512||lines.reduce((n,l)=>n+l.length,0)>16000)fail();
   const edges=[],ends=[],bridges=[];
   function edge(a,b){
@@ -31,7 +32,9 @@ export function regionsOf(lines,gap=.5){
     for(let i=1;i<path.length;i++)edge(path[i-1],path[i]);
     if(key(path[0])!==key(path.at(-1)))ends.push(path[0],path.at(-1));
   }
-  const loose=ends.filter(p=>!edges.some(({a,b})=>a!==p&&b!==p&&segmentDistance(p,a,b)<EPS));
+  const counts=new Map();
+  for(const p of ends)counts.set(key(p),(counts.get(key(p))||0)+1);
+  const loose=ends.filter(p=>counts.get(key(p))===1&&!edges.some(({a,b})=>a!==p&&b!==p&&segmentDistance(p,a,b)<EPS));
   const open=[],used=new Set();
   for(const p of loose){
     if(used.has(p))continue;
@@ -103,17 +106,81 @@ export function regionsOf(lines,gap=.5){
   // Only immediate children are holes. Repeated vertices and shared edges
   // are resolved by polygon clipping, including nested disconnected paths.
   const children=rings.map(()=>[]);
+  const parent=new Int32Array(rings.length).fill(-1);
   for(let i=0;i<rings.length;i++){
     const r=rings[i];
     for(let j=i+1;j<rings.length;j++){
       const outer=rings[j];
       if(r.every(p=>contains(outer,p)||outer.some((a,k)=>segmentDistance(p,a,outer[(k+1)%outer.length])<EPS))){
-        children[j].push([r]);break;
+        children[j].push([r]);parent[i]=j;break;
       }
     }
   }
-  const cells=rings.flatMap((r,i)=>children[i].length?poly.difference([r],...children[i]):[[r]]);
+  const depth=new Uint16Array(rings.length);
+  for(let i=rings.length-1;i>=0;i--)if(parent[i]>=0)depth[i]=depth[parent[i]]+1;
+  const cells=rings.flatMap((r,i)=>preserveHoles&&depth[i]%2?[]:
+    children[i].length?poly.difference([r],...children[i]):[[r]]);
   return {cells,open,bridges};
+}
+
+// Resolve the fill on copies. A closing segment belongs only to the mask,
+// so changing the fill mode never alters the original pen samples.
+export function drawingFill({lines,gap=.5,kind='auto',holes=true,close=true,settings={},pressures=[],roundness=0,brush,flows=[]}){
+  let graph={cells:[],open:[],bridges:[]};
+  const closures=[],loops=lines.slice();
+  if(kind!=='stroke'){
+    graph=regionsOf(lines,close?gap:0,holes);
+    if(close&&graph.open.length){
+      const loose=new Set(graph.open.map(key));
+      for(const [i,l] of lines.entries()){
+        if(l.length<3||!loose.has(key(l[0]))||!loose.has(key(l.at(-1))))continue;
+        if(!l.some(p=>Math.abs(cross(l[0],l.at(-1),p))>1e-5))continue;
+        closures.push([l.at(-1),l[0]]);
+        loops[i]=[...l,l[0]];
+      }
+      if(closures.length)graph=regionsOf(loops,gap,holes);
+    }
+  }
+  const loose=new Set(graph.open.map(key));
+  const stroke=kind!=='auto'||!graph.cells.length||loose.size>0;
+  const masks=graph.cells.map(r=>[r]);
+  if(stroke)for(const [i,l] of loops.entries()){
+    if(kind==='auto'&&graph.cells.length&&!loose.has(key(l[0]))&&!loose.has(key(l.at(-1))))continue;
+    let pressure=pressures[i];
+    if(pressure&&l!==lines[i])pressure=[...pressure,pressure[0]];
+    // Round the centreline before offsetting it. Keep area fills and the
+    // editable samples intact, even when the user drags the slider repeatedly.
+    let line=l;
+    if(kind==='stroke'&&roundness>0&&l.length>2){
+      line=roundedLine(l,settings.width??2,roundness);
+      if(pressure)pressure=line.map((_,j)=>pressure[Math.round(j*(pressure.length-1)/Math.max(1,line.length-1))]);
+    }
+    const band=ribbon(line,{...settings,pressure,brush:kind==='stroke'?brush:null,flow:flows[i]});
+    if(band.length)masks.push(band);
+  }
+  return {...graph,closures:graph.cells.length?closures:[],stroke,regions:combine(masks)};
+}
+
+export function strokeStyle(style,count){
+  const {width,pitch,cap,pattern,fill}=style;
+  const inRange=(v,a,b)=>Number.isFinite(v)&&v>=a&&v<=b;
+  if(!inRange(width,.1,50)||!inRange(pitch,.2,500)||!['flat','round','square'].includes(cap)||!['solid','wave','dash','parallel','saw'].includes(pattern))
+    throw new Error('Kiểu nét không hợp lệ.');
+  const result={width,pitch,cap,pattern};
+  if(fill!==undefined){
+    const {kind,holes,close,gap,selected,pressure}=fill||{};
+    if(!['auto','stroke','both'].includes(kind)||![holes,close,pressure].every(v=>typeof v==='boolean')||
+      !inRange(gap,0,5)||!Array.isArray(selected)||selected.length>count||
+      !selected.every(i=>Number.isInteger(i)&&i>=0&&i<count)||new Set(selected).size!==selected.length)
+      throw new Error('Tùy chọn làm đầy nét không hợp lệ.');
+    result.fill={kind,holes,close,gap,selected:[...selected],pressure};
+    if(fill.brush)result.fill.brush=validateBrush(fill.brush);
+    if(fill.roundness!==undefined){
+      if(!inRange(fill.roundness,0,100))throw new Error('Độ bo nét không hợp lệ.');
+      result.fill.roundness=fill.roundness;
+    }
+  }
+  return result;
 }
 
 export function combine(items,mode='union'){
@@ -139,7 +206,7 @@ export function sample(line,step){
   if(out.length)out.push({...out.at(-1),p:line.at(-1),d:total});
   return out;
 }
-export function ribbon(line,{width=2,cap='round',style='solid',pitch=8,pressure}={}){
+export function ribbon(line,{width=2,cap='round',style='solid',pitch=8,pressure,brush,flow}={}){
   if(!Number.isFinite(width)||width<.1||width>50||!(pitch>=.2&&pitch<=500))throw new Error('Kiểm tra độ rộng và bước nét.');
   if(line.length<2)return [];
   const loop=distance(line[0],line.at(-1))<EPS;
@@ -163,7 +230,9 @@ export function ribbon(line,{width=2,cap='round',style='solid',pitch=8,pressure}
       }
     }
   }
-  if(style==='solid'&&pressure?.length===line.length){
+  if(style==='solid'&&cap==='round'&&dynamic(brush)){
+    strips.push(...brushStrips(line,width,brush,flow));
+  }else if(style==='solid'&&pressure?.length===line.length){
     for(let i=1;i<line.length;i++)strips.push(...roundStroke(line.slice(i-1,i+1),Math.max(.1,width*pressure[i])));
   }else if(style==='solid')add(line);
   else if(style==='dash'){
@@ -193,7 +262,9 @@ export function ribbon(line,{width=2,cap='round',style='solid',pitch=8,pressure}
       }));
     }
   }
-  return unionRegions(strips.map(p=>[p]));
+  // A single strip may overlap itself at the seam or at a crossing.
+  // Resolve it before even-odd rendering so overlaps don't become pinholes.
+  return strips.length===1?poly.union(strips):unionRegions(strips.map(p=>[p]));
 }
 
 // Advisory check for narrow necks. Compare opposing contour edges across
